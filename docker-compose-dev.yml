@@ -1,0 +1,84 @@
+services:
+  # -------- Backend (NestJS) --------
+  backend:
+    container_name: luxpair_backend
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    ports:
+      - "${API_PORT:-3000}:3000"
+      - "9229:9229"
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=development
+      - MONGODB_URI=${MONGODB_URI}
+      - REDIS_URL=${REDIS_URL}
+    volumes:
+      - ../backend/src:/home/node/app/src
+      - /home/node/app/node_modules
+    networks:
+      - luxpair
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"
+
+  # -------- Frontend (Nuxt) --------
+  frontend:
+    container_name: luxpair_frontend
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    ports:
+      - "${FE_PORT:-3001}:3000"
+    environment:
+      - NUXT_PUBLIC_API_BASE=${NUXT_PUBLIC_API_BASE}
+      - NUXT_PUBLIC_WS_URL=${NUXT_PUBLIC_WS_URL}
+    volumes:
+      - ../frontend/app:/home/node/app/app
+      - ../frontend/nuxt.config.ts:/home/node/app/nuxt.config.ts
+      - /home/node/app/node_modules
+      - /home/node/app/.nuxt
+    depends_on:
+      - backend
+    networks:
+      - luxpair
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"
+
+  # -------- Redis --------
+  redis:
+    container_name: luxpair_redis
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    networks:
+      - luxpair
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  redis_data:
+
+networks:
+  luxpair:
+    driver: bridge
