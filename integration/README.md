@@ -15,7 +15,6 @@ Arnes reutilizable que levanta `sdt_backend` y `sdt_images` REALES, juntos, cont
 cd sdt_deploy/integration
 ./run.sh                      # infra + servicios + escenarios + apagado
 ./run.sh --skip-build         # reutiliza sdt_backend/dist si existe
-./run.sh --no-compat          # ejecuta el backend SIN la precarga compat-mongoose9.cjs
 ./run.sh --keep-infra         # deja Mongo/Redis/Floci arriba al terminar
 RUN_DIR=/ruta/temporal ./run.sh   # cambia donde van secretos, logs y estado (por defecto ./.run)
 ```
@@ -58,15 +57,15 @@ Una sola instancia con `noeviction`. Backend y `sdt_images` usan bases logicas d
 
 Floci guarda datos en el volumen `luxpair_it_floci_data` (`FLOCI_STORAGE_MODE=persistent`, montado en `/app/data`). Los objetos de ejecuciones anteriores se conservan aunque se reinicien las bases de datos.
 
-### Adaptaciones del arnes por defectos del backend
+### Defectos que esta prueba detecto
 
-Con las dependencias actuales (`mongoose` 9.12, `@nestjs/mongoose` 11.0.4, pnpm estricto) el backend no completa el flujo sin tres adaptaciones. Son defectos del producto (el informe de la ejecucion los detalla con archivo y linea); el arnes los rodea sin tocar `sdt_backend` para poder seguir probando el resto del contrato:
+La primera ejecucion de este arnes encontro defectos del backend bajo `mongoose` 9.12 y `@nestjs/mongoose` 11.0.4 que ninguno de los tests con mocks veia, y que ya estan corregidos en `sdt_backend`:
 
-1. `express` no resoluble. `sdt_backend/src/main.ts` hace `require('express')` sin declararlo como dependencia directa; el backend no arranca (`Cannot find module 'express'`). El runner lo detecta y aporta el paquete del almacen de pnpm mediante `NODE_PATH`, solo para el proceso del backend. Si el producto declara la dependencia, el parche se desactiva solo.
-2. `@Prop({ type: Types.ObjectId })` produce rutas `Mixed`. `@nestjs/mongoose` 11.0.4 interpreta `Types.ObjectId` como una clase anidada, de modo que ~100 rutas de los schemas pierden el casteo y `findOne({ owner: userIdComoString })` no encuentra nada (`POST /media/upload-sessions` responde `404 Perfil no encontrado` para todo usuario). `compat-mongoose9.cjs` (precarga con `node -r`) hace que `DefinitionsFactory.inspectTypeDefinition` devuelva `Schema.Types.ObjectId` en ese caso.
-3. Mongoose 9 rechaza las actualizaciones con pipeline salvo que se active `updatePipeline`. `PostMediaVisibility.release` usa una y, al ejecutarse en el callback `image.published`, lanza una excepcion no capturada que termina el proceso del backend. La misma precarga activa `mongoose.set('updatePipeline', true)`.
+1. `@Prop({ type: Types.ObjectId })` dejaba ~100 rutas de los schemas como `Mixed`, sin casteo: `POST /media/upload-sessions` respondia `404 Perfil no encontrado` para todo usuario. Ahora se declara `Schema.Types.ObjectId` y `src/common/schemas/schema-types.spec.ts` falla si una ruta con `ref` o con nombre de id vuelve a quedar `Mixed`.
+2. Mongoose 9 rechaza un `update` con pipeline sin `updatePipeline`: al recibir el callback `image.published` el listener lanzaba y terminaba el proceso. Ahora se pasa la opcion y los listeners de visibilidad capturan el error.
+3. `main.ts` hacia `require('express')` sin declararlo y con pnpm estricto no arrancaba. Ahora usa `rawBody` de Nest.
 
-La precarga es un parche de comportamiento del backend y condiciona los resultados: con `./run.sh --no-compat` se ejecuta el producto sin ella y el flujo falla en el primer escenario que consulta por id de usuario. Cuando el producto corrija los puntos 2 y 3, la precarga ya no sera necesaria.
+El arnes ejecuta el producto tal cual, sin precargas ni parches: si un escenario falla, el fallo es del producto o del contrato.
 
 ### Escenario de callback perdido
 
@@ -115,7 +114,6 @@ Elimina `luxpair_it_floci_data` y `luxpair_it_mongo`. `run.sh` nunca usa `-v`. P
 - `docker-compose.integration.yml`: Mongo, Redis, Floci y el job de buckets.
 - `run.sh`: orquestacion, aislamiento y apagado.
 - `scenarios.mjs`: escenarios (Node 22, sin dependencias externas).
-- `compat-mongoose9.cjs`: precarga que rodea los defectos 2 y 3 del backend (ver arriba).
 - `fixtures/`: imagenes validas (JPEG y PNG), un PNG truncado y un archivo de texto.
 - `be.env.template`, `images.env.template`: nombres de variables, sin valores.
 - `.gitignore`: ignora `.run/` y cualquier `*.env`.

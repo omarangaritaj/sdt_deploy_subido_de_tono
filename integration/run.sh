@@ -12,10 +12,8 @@ BE_ENV="$RUN_DIR/be.env"
 IMAGES_ENV="$RUN_DIR/images.env"
 IMAGES_LOST_ENV="$RUN_DIR/images.lost.env"
 COMPOSE=(docker compose -p luxpair-it -f "$HERE/docker-compose.integration.yml")
-SHIM_DIR="$RUN_DIR/node-shims"
 KEEP_INFRA=0
 SKIP_BUILD=0
-COMPAT=1
 BE_URL_BASE="http://localhost:3000/api/v1"
 IMAGES_URL_BASE="http://localhost:3002"
 
@@ -23,7 +21,6 @@ for arg in "$@"; do
   case "$arg" in
     --keep-infra) KEEP_INFRA=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
-    --no-compat) COMPAT=0 ;;
     *) echo "opcion desconocida: $arg" >&2; exit 64 ;;
   esac
 done
@@ -169,30 +166,12 @@ resolve_node() {
   log "usando Node $("$NODE_BIN" -v) ($NODE_BIN)"
 }
 
-prepare_express_shim() {
-  if (cd "$REPO/sdt_backend" && "$NODE_BIN" -e "require.resolve('express')" >/dev/null 2>&1); then
-    EXPRESS_SHIM=0
-    return 0
-  fi
-  local source
-  source="$(fd -t d -g 'express' "$REPO/sdt_backend/node_modules/.pnpm" --max-depth 3 | rg '/express@[^/]+/node_modules/express/?$' | head -1)"
-  [[ -n "$source" ]] || die "express no es resoluble desde sdt_backend ni existe en el almacen de pnpm"
-  mkdir -p "$SHIM_DIR/node_modules"
-  ln -sfn "${source%/}" "$SHIM_DIR/node_modules/express"
-  EXPRESS_SHIM=1
-  log "hallazgo: sdt_backend hace require('express') sin declararlo; se aporta via NODE_PATH=$SHIM_DIR/node_modules"
-}
-
 start_service() {
   local name=$1 cwd=$2 envfile=$3 entry=$4
-  local node_path=""
-  local node_args=()
-  if [[ "$name" == "backend" && "${EXPRESS_SHIM:-0}" -eq 1 ]]; then node_path="$SHIM_DIR/node_modules"; fi
-  if [[ "$name" == "backend" && "$COMPAT" -eq 1 ]]; then node_args=(-r "$HERE/compat-mongoose9.cjs"); fi
   mkdir -p "$cwd"
   (
     cd "$cwd"
-    setsid env -i PATH="$(dirname "$NODE_BIN"):$PATH" HOME="$HOME" NODE_PATH="$node_path" IT_BACKEND_DIR="$REPO/sdt_backend" $(tr '\n' ' ' < "$envfile") "$NODE_BIN" "${node_args[@]}" "$entry" >> "$LOG_DIR/$name.log" 2>&1 &
+    setsid env -i PATH="$(dirname "$NODE_BIN"):$PATH" HOME="$HOME" $(tr '\n' ' ' < "$envfile") "$NODE_BIN" "$entry" >> "$LOG_DIR/$name.log" 2>&1 &
     echo $! > "$PID_DIR/$name.pid"
   )
   log "arrancado $name (pid $(<"$PID_DIR/$name.pid"))"
@@ -280,7 +259,6 @@ main() {
   command -v fd >/dev/null || die "falta fd"
   generate_env
   resolve_node
-  prepare_express_shim
   : > "$LOG_DIR/scenarios.log"
   : > "$LOG_DIR/backend.log"
   : > "$LOG_DIR/images.log"
