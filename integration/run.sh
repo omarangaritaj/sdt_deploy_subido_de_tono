@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+RUN_DIR="${RUN_DIR:-$HERE/.run}"
+LOG_DIR="$RUN_DIR/logs"
+PID_DIR="$RUN_DIR/pids"
+BE_CWD="$RUN_DIR/cwd-backend"
+IMAGES_CWD="$RUN_DIR/cwd-images"
+BE_ENV="$RUN_DIR/be.env"
+IMAGES_ENV="$RUN_DIR/images.env"
+IMAGES_LOST_ENV="$RUN_DIR/images.lost.env"
+COMPOSE=(docker compose -p luxpair-it -f "$HERE/docker-compose.integration.yml")
+SHIM_DIR="$RUN_DIR/node-shims"
+KEEP_INFRA=0
+SKIP_BUILD=0
+COMPAT=1
+BE_URL_BASE="http://localhost:3000/api/v1"
+IMAGES_URL_BASE="http://localhost:3002"
+
+for arg in "$@"; do
+  case "$arg" in
+    --keep-infra) KEEP_INFRA=1 ;;
+    --skip-build) SKIP_BUILD=1 ;;
+    --no-compat) COMPAT=0 ;;
+    *) echo "opcion desconocida: $arg" >&2; exit 64 ;;
+  esac
+done
+
+log() { printf '[it] %s\n' "$*"; }
+die() { printf '[it] ERROR: %s\n' "$*" >&2; exit 1; }
+
+stop_service() {
+  local name=$1 pidfile="$PID_DIR/$1.pid"
+  [[ -f "$pidfile" ]] || return 0
+  local pid
+  pid="$(<"$pidfile")"
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    for _ in $(seq 1 40); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.25
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+  fi
+  rm -f "$pidfile"
+  log "detenido $name"
+}
+
+cleanup() {
+  local code=$?
+  set +e
+  stop_service images
+  stop_service backend
+  if [[ "$KEEP_INFRA" -eq 0 ]]; then
+    "${COMPOSE[@]}" down --remove-orphans >/dev/null 2>&1
+    log "infraestructura detenida (los volumenes luxpair_it_* se conservan)"
+  else
+    log "infraestructura dejada en marcha (--keep-infra)"
+  fi
+  exit "$code"
+}
+trap cleanup EXIT
+
+hex() { openssl rand -hex "$1"; }
+
+write_backend_env() {
+  umask 077
+  cat > "$BE_ENV" <<EOF
+NODE_ENV=development
+PORT=3000
+FRONTEND_URL=http://localhost:3001
+COOKIE_DOMAIN=localhost
+MONGODB_URI=mongodb://127.0.0.1:27018/luxpair_it
+REDIS_URL=redis://127.0.0.1:6380/0
+IMAGES_URL=http://localhost:3002
+JWT_ACCESS_SECRET=$(hex 64)
+JWT_REFRESH_SECRET=$(hex 64)
+JWT_2FA_SECRET=$(hex 64)
+TWO_FACTOR_ENCRYPTION_KEY=$(hex 32)
+ENCRYPTION_KEY=$(hex 32)
+ENCRYPTION_SALT=$(hex 16)
+HMAC_SECRET=$(hex 32)
+COOKIE_SECRET=$(hex 32)
+CSRF_SECRET=$(hex 32)
+TICKET_ISSUER_SECRET=$TICKET_ISSUER_SECRET
+CALLBACK_SECRET=$CALLBACK_SECRET
+IMAGES_URL_WINDOW_SECONDS=15
+IMAGES_TIMEOUT_MS=5000
+IMAGES_INTENT_SWEEP_INTERVAL_MS=3000
+TRUST_PROXY_HOPS=0
+PUBLIC_API_URL=http://localhost:3000/api/v1
+EOF
+}
+
+write_images_env() {
+  umask 077
+  cat > "$IMAGES_ENV" <<EOF
+NODE_ENV=development
+PORT=3002
+MONGO_URI=mongodb://127.0.0.1:27018/sdt_images_it
+REDIS_URL=redis://127.0.0.1:6380/1
+QUEUE_DRIVER=bullmq
+STORAGE_DRIVER=s3
+R2_ENDPOINT=http://localhost:4566
+R2_ACCESS_KEY_ID=luxpair-it-key
+R2_SECRET_ACCESS_KEY=luxpair-it-secret
+R2_PUBLISHED_BUCKET=luxpair-it-published
+R2_QUARANTINE_BUCKET=luxpair-it-quarantine
+FORENSIC_ENDPOINT=http://localhost:4566
+FORENSIC_REGION=us-east-1
+FORENSIC_ACCESS_KEY_ID=luxpair-it-key
+FORENSIC_SECRET_ACCESS_KEY=luxpair-it-secret
+FORENSIC_BUCKET=luxpair-it-forensic
+FORENSIC_OBJECT_LOCK=false
+FORENSIC_MASTER_KEY=$(hex 32)
+FORENSIC_SIGNING_KEY=$(hex 32)
+CALLBACK_URL=http://localhost:3000/api/v1/internal/images/callbacks
+CALLBACK_SECRET=$CALLBACK_SECRET
+PREVIEW_SECRET=$(hex 32)
+TICKET_ISSUER_SECRET=$TICKET_ISSUER_SECRET
+AWS_REGION=us-east-1
+REKOGNITION_ENABLED=false
+PLATFORM_NAME=LuxPairIT
+PLATFORM_URL=http://localhost:3001
+PLATFORM_CONTACT_EMAIL=it@example.test
+UPLOAD_HARD_CEILING_BYTES=26214400
+EOF
+  sd '^CALLBACK_URL=.*$' 'CALLBACK_URL=http://127.0.0.1:9/dead-callback' < "$IMAGES_ENV" > "$IMAGES_LOST_ENV"
+}
+
+generate_env() {
+  mkdir -p "$RUN_DIR" "$LOG_DIR" "$PID_DIR" "$BE_CWD" "$IMAGES_CWD"
+  TICKET_ISSUER_SECRET="$(hex 32)"
+  CALLBACK_SECRET="$(hex 32)"
+  write_backend_env
+  write_images_env
+}
+
+env_value() { rg -m1 "^$2=" "$1" | sd "^$2=" ''; }
+
+assert_local_target() {
+  local label=$1 value=$2
+  [[ "$value" =~ ^(mongodb|redis)://(127\.0\.0\.1|localhost):(27018|6380)(/|$) ]] \
+    || die "$label no apunta a la infraestructura local de integracion: $(printf '%s' "$value" | sd '//[^@/]*@' '//***@')"
+}
+
+preflight_backend_isolation() {
+  [[ ! -e "$BE_CWD/.env" ]] || die "el cwd del backend contiene un .env"
+  [[ -z "$(fd -H -t f '^\.env' "$BE_CWD")" ]] || die "el cwd del backend contiene archivos .env*"
+  assert_local_target MONGODB_URI "$(env_value "$BE_ENV" MONGODB_URI)"
+  assert_local_target REDIS_URL "$(env_value "$BE_ENV" REDIS_URL)"
+  local effective
+  effective="$(cd "$BE_CWD" && env -i PATH="$(dirname "$NODE_BIN"):$PATH" HOME="$HOME" $(tr '\n' ' ' < "$BE_ENV") \
+    "$NODE_BIN" -e "console.log(require('$REPO/sdt_backend/dist/config/database.config.js').default().uri)")"
+  assert_local_target "MONGODB_URI efectiva" "$effective"
+  log "aislamiento verificado: cwd sin .env, MONGODB_URI efectiva=$effective"
+}
+
+resolve_node() {
+  local bin
+  if command -v asdf >/dev/null 2>&1; then
+    bin="$(cd "$REPO/sdt_backend" && asdf which node 2>/dev/null || true)"
+  fi
+  bin="${bin:-$(command -v node)}"
+  [[ "$("$bin" -p 'process.versions.node.split(".")[0]')" == "22" ]] || die "se requiere Node 22, encontrado $("$bin" -v) en $bin"
+  NODE_BIN="$bin"
+  log "usando Node $("$NODE_BIN" -v) ($NODE_BIN)"
+}
+
+prepare_express_shim() {
+  if (cd "$REPO/sdt_backend" && "$NODE_BIN" -e "require.resolve('express')" >/dev/null 2>&1); then
+    EXPRESS_SHIM=0
+    return 0
+  fi
+  local source
+  source="$(fd -t d -g 'express' "$REPO/sdt_backend/node_modules/.pnpm" --max-depth 3 | rg '/express@[^/]+/node_modules/express/?$' | head -1)"
+  [[ -n "$source" ]] || die "express no es resoluble desde sdt_backend ni existe en el almacen de pnpm"
+  mkdir -p "$SHIM_DIR/node_modules"
+  ln -sfn "${source%/}" "$SHIM_DIR/node_modules/express"
+  EXPRESS_SHIM=1
+  log "hallazgo: sdt_backend hace require('express') sin declararlo; se aporta via NODE_PATH=$SHIM_DIR/node_modules"
+}
+
+start_service() {
+  local name=$1 cwd=$2 envfile=$3 entry=$4
+  local node_path=""
+  local node_args=()
+  if [[ "$name" == "backend" && "${EXPRESS_SHIM:-0}" -eq 1 ]]; then node_path="$SHIM_DIR/node_modules"; fi
+  if [[ "$name" == "backend" && "$COMPAT" -eq 1 ]]; then node_args=(-r "$HERE/compat-mongoose9.cjs"); fi
+  mkdir -p "$cwd"
+  (
+    cd "$cwd"
+    setsid env -i PATH="$(dirname "$NODE_BIN"):$PATH" HOME="$HOME" NODE_PATH="$node_path" IT_BACKEND_DIR="$REPO/sdt_backend" $(tr '\n' ' ' < "$envfile") "$NODE_BIN" "${node_args[@]}" "$entry" >> "$LOG_DIR/$name.log" 2>&1 &
+    echo $! > "$PID_DIR/$name.pid"
+  )
+  log "arrancado $name (pid $(<"$PID_DIR/$name.pid"))"
+}
+
+wait_http() {
+  local url=$1 label=$2 tries=${3:-120}
+  for _ in $(seq 1 "$tries"); do
+    if curl -fsS -o /dev/null "$url" 2>/dev/null; then
+      log "$label listo"
+      return 0
+    fi
+    sleep 1
+  done
+  die "$label no respondio en $url; revisa $LOG_DIR"
+}
+
+assert_only_loopback_connections() {
+  local name=$1 pid offenders
+  pid="$(<"$PID_DIR/$name.pid")"
+  offenders="$(ss -tnpH 2>/dev/null | awk -v p="pid=$pid," 'index($0,p) {print $5}' | rg -v '^(127\.0\.0\.1|\[::1\]|\[::ffff:127\.0\.0\.1\]):' || true)"
+  [[ -z "$offenders" ]] || die "$name tiene conexiones no locales: $offenders"
+  log "$name solo conecta a loopback"
+}
+
+start_infra() {
+  "${COMPOSE[@]}" up -d --wait mongo redis floci
+  "${COMPOSE[@]}" run --rm floci_buckets
+}
+
+reset_databases() {
+  "${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval '
+    db.getSiblingDB("luxpair_it").dropDatabase();
+    db.getSiblingDB("sdt_images_it").dropDatabase();
+    db.getSiblingDB("sdt_images_it").service_config.insertOne({
+      _id: "runtime",
+      moderationEnabled: false,
+      signedUrlWindowSeconds: 15,
+      signedUrlExpirySeconds: 30
+    });
+  ' >/dev/null
+  "${COMPOSE[@]}" exec -T redis redis-cli FLUSHALL >/dev/null
+  log "bases luxpair_it y sdt_images_it reiniciadas; moderacion en modo desarrollo sembrada"
+}
+
+wait_outbox_drained() {
+  local pending
+  for _ in $(seq 1 30); do
+    pending="$("${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval 'db.getSiblingDB("sdt_images_it").callback_outbox.countDocuments({deliveredAt: {$exists: false}})' | tr -d '[:space:]')"
+    [[ "$pending" == "0" ]] && return 0
+    sleep 2
+  done
+  die "la outbox de sdt_images no se vacio antes de la fase de callback perdido"
+}
+
+build_backend() {
+  if [[ "$SKIP_BUILD" -eq 1 && -f "$REPO/sdt_backend/dist/main.js" ]]; then return 0; fi
+  log "compilando sdt_backend (dist esta en .gitignore)"
+  (cd "$REPO/sdt_backend" && pnpm build >/dev/null)
+  if [[ ! -f "$REPO/sdt_images/dist/main.js" ]]; then
+    log "compilando sdt_images"
+    (cd "$REPO/sdt_images" && pnpm build >/dev/null)
+  fi
+}
+
+start_images() { start_service images "$IMAGES_CWD" "$1" "$REPO/sdt_images/dist/main.js"; wait_http "$IMAGES_URL_BASE/health" sdt_images; }
+
+restart_images_with() {
+  stop_service images
+  start_images "$1"
+}
+
+run_phase() {
+  local phase=$1
+  RUN_DIR="$RUN_DIR" "$NODE_BIN" "$HERE/scenarios.mjs" "$phase" 2>&1 | tee -a "$LOG_DIR/scenarios.log"
+  return "${PIPESTATUS[0]}"
+}
+
+main() {
+  command -v docker >/dev/null || die "falta docker"
+  command -v node >/dev/null || die "falta node"
+  command -v pnpm >/dev/null || die "falta pnpm"
+  command -v sd >/dev/null || die "falta sd"
+  command -v rg >/dev/null || die "falta rg"
+  command -v fd >/dev/null || die "falta fd"
+  generate_env
+  resolve_node
+  prepare_express_shim
+  : > "$LOG_DIR/scenarios.log"
+  : > "$LOG_DIR/backend.log"
+  : > "$LOG_DIR/images.log"
+  start_infra
+  reset_databases
+  build_backend
+  assert_local_target MONGO_URI "$(env_value "$IMAGES_ENV" MONGO_URI)"
+  preflight_backend_isolation
+  start_images "$IMAGES_ENV"
+  start_service backend "$BE_CWD" "$BE_ENV" "$REPO/sdt_backend/dist/main.js"
+  wait_http "$BE_URL_BASE/health" backend
+  assert_only_loopback_connections backend
+  assert_only_loopback_connections images
+
+  local rc=0
+  run_phase main || rc=1
+
+  wait_outbox_drained
+  log "fase de callback perdido: sdt_images con CALLBACK_URL muerta"
+  restart_images_with "$IMAGES_LOST_ENV"
+  run_phase lost-upload || rc=1
+  "${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval \
+    'db.getSiblingDB("sdt_images_it").callback_outbox.deleteMany({deliveredAt: {$exists: false}}).deletedCount' >/dev/null
+  restart_images_with "$IMAGES_ENV"
+  run_phase lost-verify || rc=1
+
+  assert_only_loopback_connections backend
+  log "logs en $LOG_DIR (backend.log, images.log, scenarios.log)"
+  return "$rc"
+}
+
+main
