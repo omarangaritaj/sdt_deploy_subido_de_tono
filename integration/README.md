@@ -1,4 +1,4 @@
-# Pruebas de integracion real: sdt_backend + sdt_images
+# Pruebas de integracion real: sdt_backend + sdt_images (+ sdt_frontend en modo --serve)
 
 Arnes reutilizable que levanta `sdt_backend` y `sdt_images` REALES, juntos, contra Mongo, Redis y un S3 local (Floci), y ejecuta escenarios HTTP de punta a punta. Sirve para ver lo que los mocks de cada servicio no ven: el contrato entre ambos (tickets, subida, pipeline BullMQ, callbacks firmados, reconciliacion, URLs firmadas, borrado).
 
@@ -6,8 +6,8 @@ Arnes reutilizable que levanta `sdt_backend` y `sdt_images` REALES, juntos, cont
 
 - Docker con Compose v2 y las imagenes `mongo:8.2.6`, `redis:8.10.1-alpine3.23`, `floci/floci:2.0.1` y `amazon/aws-cli:2.36.44` ya descargadas.
 - Node 22 (el runner resuelve el binario con `asdf which node` desde `sdt_backend/`, porque un shim de asdf ejecutado fuera del repo puede elegir otra version), `pnpm`, `openssl`, `curl`, `ss`, `awk` y las herramientas `rg`, `fd`, `sd`.
-- Puertos libres en el host: 3000 (BE), 3002 (sdt_images), 4566 (Floci), 6380 (Redis), 27018 (Mongo). La infraestructura solo se publica en `127.0.0.1`.
-- Dependencias instaladas en `sdt_backend/` y `sdt_images/` (`pnpm install`). El runner compila `sdt_backend` con `pnpm build` (el `dist` esta en `.gitignore`) salvo que uses `--skip-build`.
+- Puertos libres en el host: 3000 (BE), 3001 (Nitro, solo en `--serve`), 3002 (sdt_images), 4566 (Floci), 6380 (Redis), 27018 (Mongo). La infraestructura solo se publica en `127.0.0.1`.
+- Dependencias instaladas en `sdt_backend/` y `sdt_images/` (`pnpm install`), y en `sdt_frontend/` para `--serve`. El runner compila `sdt_backend` con `pnpm build` (el `dist` esta en `.gitignore`) salvo que uses `--skip-build`.
 
 ## Uso
 
@@ -17,6 +17,9 @@ cd sdt_deploy/integration
 ./run.sh --skip-build         # reutiliza sdt_backend/dist si existe
 ./run.sh --keep-infra         # deja Mongo/Redis/Floci arriba al terminar
 RUN_DIR=/ruta/temporal ./run.sh   # cambia donde van secretos, logs y estado (por defecto ./.run)
+./run.sh --serve              # infra + images + backend + Nitro; compila sdt_frontend; no corre escenarios; queda en primer plano
+./run.sh --serve --skip-build-frontend   # reutiliza sdt_frontend/.output si existe
+./run.sh --stop               # apaga todo lo levantado por --serve (sin -v); idempotente
 ```
 
 El codigo de salida es 0 solo si todos los escenarios pasan. Cada escenario imprime `PASS` o `FAIL` con la evidencia minima (estados HTTP, ids abreviados, nunca secretos). Logs en `$RUN_DIR/logs/` (`backend.log`, `images.log`, `scenarios.log`) y resultados en `$RUN_DIR/results-<fase>.json`.
@@ -29,6 +32,17 @@ Que hace `run.sh`, en orden:
 4. Comprueba el aislamiento del backend, arranca `sdt_images` y luego el backend con `env -i` y el `dist` compilado, y verifica que ambos solo tienen conexiones a loopback.
 5. Ejecuta tres fases de `scenarios.mjs` (`main`, `lost-upload`, `lost-verify`); entre las dos ultimas reinicia `sdt_images` para simular la perdida del callback.
 6. Detiene los procesos y ejecuta `docker compose -p luxpair-it down` SIN `-v`.
+
+## Modo `--serve` (entorno para `sdt_e2e`)
+
+Deja el stack completo levantado para pruebas end-to-end de navegador (`../../sdt_e2e`) y espera una senal (TERM, INT o `./run.sh --stop`). No ejecuta escenarios. Al terminar la secuencia escribe `$RUN_DIR/serve.ready` y el pid del proceso en `$RUN_DIR/pids/serve.pid`.
+
+1. Genera ademas `$RUN_DIR/nitro.env` con solo lo que el BFF necesita: `NUXT_BACKEND_URL=http://localhost:3000/api/v1`, `NUXT_IMAGES_URL=http://localhost:3002`, `NUXT_REDIS_URL=redis://127.0.0.1:6380/2` (base distinta de las del BE `/0` y sdt_images `/1`), `NUXT_SESSION_TTL_SECONDS=604800`, `NUXT_TRUSTED_PROXY_HOPS=1`, `PORT=3001` y `HOST=127.0.0.1`. Sin `NODE_ENV`: el BFF lo lee como `development` y no marca `Secure` la cookie `sid`, que de otro modo no viajaria por `http://localhost`.
+2. Compila `sdt_frontend` con `pnpm exec nuxt build --dotenv <archivo vacio>` bajo `env -i`. `sdt_frontend/.env` existe y define `NUXT_PUBLIC_*`: el build lo habria incorporado a `.output`. Tras compilar, `assert_frontend_build_clean` busca los valores de ese `.env` dentro de `.output` y aborta si aparece alguno (ignora `NODE_ENV`, URLs a localhost y valores de menos de 12 caracteres). El log del build va a `$RUN_DIR/logs/frontend-build.log`.
+3. Arranca `node .output/server/index.mjs` con `env -i`, cwd `$RUN_DIR/cwd-nitro` y el log en `$RUN_DIR/logs/nitro.log`, y espera a `http://localhost:3001/login`.
+4. El BE arranca con `TRUST_PROXY_HOPS=1` (en el modo de escenarios sigue en `0`) y `FRONTEND_URL=http://localhost:3001`, que es el origen del navegador. Con `NUXT_TRUSTED_PROXY_HOPS=1` y `TRUST_PROXY_HOPS=1` el BFF reenvia el ultimo valor de `X-Forwarded-For` y el BE lo usa para el throttling: cada cliente de prueba con su propia IP tiene su propio cubo. Con `0` todo el trafico del BFF comparte `127.0.0.1` y el throttle global (3/s) bloquea cualquier prueba en paralelo.
+5. Comprueba que backend e images solo conectan a loopback. Nitro tiene una unica excepcion: `api.iconify.design:443`, porque `@nuxt/icon` resuelve en servidor los iconos `i-heroicons-*` contra la API publica de Iconify (no hay `@iconify-json/*` local). Cualquier otra conexion no local aborta el arranque.
+6. `--stop` envia TERM al proceso `--serve` y espera, y despues detiene nitro, images, backend y ejecuta `docker compose -p luxpair-it down` sin `-v`. Si el `--serve` murio sin limpiar, `--stop` termina el trabajo igualmente.
 
 ## Decisiones de diseno y por que
 
@@ -97,7 +111,7 @@ El arnes ejecuta el producto tal cual, sin precargas ni parches: si un escenario
 - R2 real (Floci emula S3: el comportamiento de R2 con URLs firmadas, CORS y consistencia no se prueba).
 - Rekognition real: `REKOGNITION_ENABLED=false` y moderacion en bypass; no se prueban bloqueos por contenido, revision humana ni CSAM.
 - Almacen forense real ni Object Lock (`FORENSIC_OBJECT_LOCK=false`).
-- Nitro/BFF y navegador: el script emula al BFF a mano (cookies, CSRF, user-agent), no ejecuta el codigo de `sdt_frontend`.
+- Nitro/BFF y navegador: los escenarios emulan al BFF a mano (cookies, CSRF, user-agent). El codigo real de `sdt_frontend` se ejecuta solo en modo `--serve`, y lo ejercita `sdt_e2e`.
 - Produccion: `NODE_ENV=development`; los textos legales estan en borrador y los chequeos de produccion no se ejercitan.
 - Carga, concurrencia y los barridos de `sdt_images` basados en tiempo largo (revision escalada, activos atascados).
 
@@ -112,7 +126,7 @@ Elimina `luxpair_it_floci_data` y `luxpair_it_mongo`. `run.sh` nunca usa `-v`. P
 ## Archivos
 
 - `docker-compose.integration.yml`: Mongo, Redis, Floci y el job de buckets.
-- `run.sh`: orquestacion, aislamiento y apagado.
+- `run.sh`: orquestacion, aislamiento y apagado (`--serve`, `--stop`, `--skip-build`, `--skip-build-frontend`, `--keep-infra`).
 - `scenarios.mjs`: escenarios (Node 22, sin dependencias externas).
 - `fixtures/`: imagenes validas (JPEG y PNG), un PNG truncado y un archivo de texto.
 - `be.env.template`, `images.env.template`: nombres de variables, sin valores.

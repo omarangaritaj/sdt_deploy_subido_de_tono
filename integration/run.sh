@@ -11,16 +11,30 @@ IMAGES_CWD="$RUN_DIR/cwd-images"
 BE_ENV="$RUN_DIR/be.env"
 IMAGES_ENV="$RUN_DIR/images.env"
 IMAGES_LOST_ENV="$RUN_DIR/images.lost.env"
+NITRO_CWD="$RUN_DIR/cwd-nitro"
+NITRO_ENV="$RUN_DIR/nitro.env"
+BUILD_DOTENV="$RUN_DIR/build.empty.env"
+SERVE_PID_FILE="$PID_DIR/serve.pid"
+READY_FILE="$RUN_DIR/serve.ready"
+FRONTEND_DIR="$REPO/sdt_frontend"
 COMPOSE=(docker compose -p luxpair-it -f "$HERE/docker-compose.integration.yml")
 KEEP_INFRA=0
 SKIP_BUILD=0
+SKIP_BUILD_FRONTEND=0
+MODE=scenarios
+BE_TRUST_HOPS=0
+NITRO_TRUST_HOPS=0
 BE_URL_BASE="http://localhost:3000/api/v1"
 IMAGES_URL_BASE="http://localhost:3002"
+FRONTEND_URL_BASE="http://localhost:3001"
 
 for arg in "$@"; do
   case "$arg" in
     --keep-infra) KEEP_INFRA=1 ;;
     --skip-build) SKIP_BUILD=1 ;;
+    --skip-build-frontend) SKIP_BUILD_FRONTEND=1 ;;
+    --serve) MODE=serve ;;
+    --stop) MODE=stop ;;
     *) echo "opcion desconocida: $arg" >&2; exit 64 ;;
   esac
 done
@@ -45,9 +59,9 @@ stop_service() {
   log "detenido $name"
 }
 
-cleanup() {
-  local code=$?
+teardown() {
   set +e
+  stop_service nitro
   stop_service images
   stop_service backend
   if [[ "$KEEP_INFRA" -eq 0 ]]; then
@@ -56,9 +70,32 @@ cleanup() {
   else
     log "infraestructura dejada en marcha (--keep-infra)"
   fi
+  rm -f "$SERVE_PID_FILE" "$READY_FILE"
+}
+
+cleanup() {
+  local code=$?
+  teardown
   exit "$code"
 }
-trap cleanup EXIT
+
+stop_everything() {
+  KEEP_INFRA=0
+  mkdir -p "$PID_DIR"
+  if [[ -f "$SERVE_PID_FILE" ]]; then
+    local pid
+    pid="$(<"$SERVE_PID_FILE")"
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -TERM "$pid" 2>/dev/null || true
+      for _ in $(seq 1 120); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+      done
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+  fi
+  teardown
+}
 
 hex() { openssl rand -hex "$1"; }
 
@@ -86,7 +123,7 @@ CALLBACK_SECRET=$CALLBACK_SECRET
 IMAGES_URL_WINDOW_SECONDS=15
 IMAGES_TIMEOUT_MS=5000
 IMAGES_INTENT_SWEEP_INTERVAL_MS=3000
-TRUST_PROXY_HOPS=0
+TRUST_PROXY_HOPS=$BE_TRUST_HOPS
 PUBLIC_API_URL=http://localhost:3000/api/v1
 EOF
 }
@@ -127,12 +164,26 @@ EOF
   sd '^CALLBACK_URL=.*$' 'CALLBACK_URL=http://127.0.0.1:9/dead-callback' < "$IMAGES_ENV" > "$IMAGES_LOST_ENV"
 }
 
+write_nitro_env() {
+  umask 077
+  cat > "$NITRO_ENV" <<EOF
+NUXT_BACKEND_URL=$BE_URL_BASE
+NUXT_IMAGES_URL=$IMAGES_URL_BASE
+NUXT_REDIS_URL=redis://127.0.0.1:6380/2
+NUXT_SESSION_TTL_SECONDS=604800
+NUXT_TRUSTED_PROXY_HOPS=$NITRO_TRUST_HOPS
+PORT=3001
+HOST=127.0.0.1
+EOF
+}
+
 generate_env() {
-  mkdir -p "$RUN_DIR" "$LOG_DIR" "$PID_DIR" "$BE_CWD" "$IMAGES_CWD"
+  mkdir -p "$RUN_DIR" "$LOG_DIR" "$PID_DIR" "$BE_CWD" "$IMAGES_CWD" "$NITRO_CWD"
   TICKET_ISSUER_SECRET="$(hex 32)"
   CALLBACK_SECRET="$(hex 32)"
   write_backend_env
   write_images_env
+  write_nitro_env
 }
 
 env_value() { rg -m1 "^$2=" "$1" | sd "^$2=" ''; }
@@ -190,11 +241,17 @@ wait_http() {
 }
 
 assert_only_loopback_connections() {
-  local name=$1 pid offenders
+  local name=$1 allowed_host=${2:-} pid offenders allowed=""
   pid="$(<"$PID_DIR/$name.pid")"
+  if [[ -n "$allowed_host" ]]; then
+    allowed="$(getent ahostsv4 "$allowed_host" | awk '{print $1":443"}' | sort -u | paste -sd'|' -)"
+  fi
   offenders="$(ss -tnpH 2>/dev/null | awk -v p="pid=$pid," 'index($0,p) {print $5}' | rg -v '^(127\.0\.0\.1|\[::1\]|\[::ffff:127\.0\.0\.1\]):' || true)"
+  if [[ -n "$allowed" ]]; then
+    offenders="$(printf '%s\n' "$offenders" | rg -v "^(${allowed//./\\.})$" || true)"
+  fi
   [[ -z "$offenders" ]] || die "$name tiene conexiones no locales: $offenders"
-  log "$name solo conecta a loopback"
+  log "$name solo conecta a loopback${allowed_host:+ (o a $allowed_host:443)}"
 }
 
 start_infra() {
@@ -237,6 +294,42 @@ build_backend() {
   fi
 }
 
+build_frontend() {
+  if [[ "$SKIP_BUILD_FRONTEND" -eq 1 && -f "$FRONTEND_DIR/.output/server/index.mjs" ]]; then
+    log "reutilizando sdt_frontend/.output (--skip-build-frontend)"
+    return 0
+  fi
+  log "compilando sdt_frontend con entorno vacio y sin su .env real (puede tardar)"
+  : > "$BUILD_DOTENV"
+  (cd "$FRONTEND_DIR" && env -i PATH="$(dirname "$NODE_BIN"):$PATH" HOME="$HOME" NODE_OPTIONS=--max-old-space-size=4096 \
+    pnpm exec nuxt build --dotenv "$BUILD_DOTENV" > "$LOG_DIR/frontend-build.log" 2>&1) \
+    || die "fallo la compilacion de sdt_frontend; revisa $LOG_DIR/frontend-build.log"
+  [[ -f "$FRONTEND_DIR/.output/server/index.mjs" ]] || die "la compilacion no genero .output/server/index.mjs"
+}
+
+assert_frontend_build_clean() {
+  local env_file="$FRONTEND_DIR/.env" line value leaked=0
+  [[ -f "$env_file" ]] || return 0
+  while IFS= read -r line; do
+    value="${line#*=}"
+    value="${value%\"}"
+    value="${value#\"}"
+    [[ "${line%%=*}" != "NODE_ENV" ]] || continue
+    [[ "$value" =~ ^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?(/|$) ]] && continue
+    [[ ${#value} -ge 12 ]] || continue
+    if rg -qF -- "$value" "$FRONTEND_DIR/.output/server" "$FRONTEND_DIR/.output/public" 2>/dev/null; then
+      leaked=1
+    fi
+  done < <(rg '^[A-Za-z_]+=.+' "$env_file")
+  [[ "$leaked" -eq 0 ]] || die "valores del .env real de sdt_frontend aparecen en .output"
+  log "build verificado: ningun valor sensible de sdt_frontend/.env aparece en .output (se ignoran NODE_ENV, URLs a localhost y valores de menos de 12 caracteres)"
+}
+
+start_nitro() {
+  start_service nitro "$NITRO_CWD" "$NITRO_ENV" "$FRONTEND_DIR/.output/server/index.mjs"
+  wait_http "$FRONTEND_URL_BASE/login" "frontend (Nitro)"
+}
+
 start_images() { start_service images "$IMAGES_CWD" "$1" "$REPO/sdt_images/dist/main.js"; wait_http "$IMAGES_URL_BASE/health" sdt_images; }
 
 restart_images_with() {
@@ -248,6 +341,42 @@ run_phase() {
   local phase=$1
   RUN_DIR="$RUN_DIR" "$NODE_BIN" "$HERE/scenarios.mjs" "$phase" 2>&1 | tee -a "$LOG_DIR/scenarios.log"
   return "${PIPESTATUS[0]}"
+}
+
+serve() {
+  if [[ -f "$SERVE_PID_FILE" ]] && kill -0 "$(<"$SERVE_PID_FILE")" 2>/dev/null; then
+    die "ya hay un --serve en marcha (pid $(<"$SERVE_PID_FILE")); usa --stop"
+  fi
+  BE_TRUST_HOPS=1
+  NITRO_TRUST_HOPS=1
+  trap 'exit 143' TERM INT HUP
+  trap cleanup EXIT
+  mkdir -p "$PID_DIR"
+  echo $$ > "$SERVE_PID_FILE"
+  rm -f "$READY_FILE"
+  generate_env
+  resolve_node
+  : > "$LOG_DIR/backend.log"
+  : > "$LOG_DIR/images.log"
+  : > "$LOG_DIR/nitro.log"
+  start_infra
+  reset_databases
+  build_backend
+  build_frontend
+  assert_frontend_build_clean
+  assert_local_target MONGO_URI "$(env_value "$IMAGES_ENV" MONGO_URI)"
+  assert_local_target NUXT_REDIS_URL "$(env_value "$NITRO_ENV" NUXT_REDIS_URL)"
+  preflight_backend_isolation
+  start_images "$IMAGES_ENV"
+  start_service backend "$BE_CWD" "$BE_ENV" "$REPO/sdt_backend/dist/main.js"
+  wait_http "$BE_URL_BASE/health" backend
+  start_nitro
+  assert_only_loopback_connections backend
+  assert_only_loopback_connections images
+  assert_only_loopback_connections nitro api.iconify.design
+  date -u +%FT%TZ > "$READY_FILE"
+  log "ENTORNO LISTO: frontend $FRONTEND_URL_BASE, backend $BE_URL_BASE, images $IMAGES_URL_BASE (usa --stop o una senal TERM para apagar)"
+  while true; do sleep 1; done
 }
 
 main() {
@@ -290,4 +419,8 @@ main() {
   return "$rc"
 }
 
-main
+case "$MODE" in
+  stop) stop_everything ;;
+  serve) serve ;;
+  *) trap cleanup EXIT; main ;;
+esac
