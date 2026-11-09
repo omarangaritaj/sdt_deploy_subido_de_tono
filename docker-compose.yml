@@ -1,73 +1,208 @@
-services:
-  # -------- Backend (NestJS) --------
-  backend:
-    container_name: luxpair_backend
-    build:
-      context: ../backend
-      dockerfile: Dockerfile_prod
-    image: luxpair/backend:latest
-    ports:
-      - "${API_PORT:-3000}:3000"
-    env_file:
-      - .env
-    environment:
-      - NODE_ENV=production
-    depends_on:
-      redis:
-        condition: service_healthy
-    networks:
-      - luxpair
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "100m"
-        max-file: "30"
-    # labels:
-    #   - "traefik.enable=true"
-    #   - "traefik.http.routers.api.rule=Host(`api.luxpair.com`)"
-    #   - "traefik.http.routers.api.tls.certresolver=letsencrypt"
-    #   - "traefik.http.services.api.loadbalancer.server.port=3000"
+name: luxpair
 
-  # -------- Frontend (Nuxt) --------
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "100m"
+    max-file: "30"
+
+services:
+  traefik:
+    container_name: luxpair_traefik
+    image: traefik:v3.6
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=luxpair_edge
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls.certresolver=letsencrypt
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?ACME_EMAIL is required}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      - --api.dashboard=false
+      - --ping=true
+      - --accesslog=true
+      - --log.level=INFO
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./config/dynamic:/etc/traefik/dynamic:ro
+      - letsencrypt:/letsencrypt
+    networks:
+      - edge
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *default-logging
+
   frontend:
     container_name: luxpair_frontend
     build:
-      context: ../frontend
+      context: ../sdt_frontend
       dockerfile: Dockerfile_prod
-      args:
-        NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE}
-        NUXT_PUBLIC_WS_URL: ${NUXT_PUBLIC_WS_URL}
     image: luxpair/frontend:latest
-    ports:
-      - "${FE_PORT:-3001}:3001"
+    environment:
+      NODE_ENV: production
+      NUXT_BACKEND_URL: http://backend:3000/api/v1
+      NUXT_IMAGES_URL: http://sdt_images:3002
+      NUXT_REDIS_URL: redis://redis-sessions:6379
+      NUXT_SESSION_TTL_SECONDS: ${NUXT_SESSION_TTL_SECONDS:-604800}
+      NUXT_TRUSTED_PROXY_HOPS: ${NUXT_TRUSTED_PROXY_HOPS:-1}
+      NUXT_PUBLIC_MEDIA_BASE: ${NUXT_PUBLIC_MEDIA_BASE:-}
     depends_on:
-      - backend
+      redis-sessions:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      sdt_images:
+        condition: service_healthy
     networks:
-      - luxpair
+      - edge
+      - internal
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "100m"
-        max-file: "30"
-    # labels:
-    #   - "traefik.enable=true"
-    #   - "traefik.http.routers.web.rule=Host(`luxpair.com`)"
-    #   - "traefik.http.routers.web.tls.certresolver=letsencrypt"
-    #   - "traefik.http.services.web.loadbalancer.server.port=3001"
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=luxpair_edge
+      - traefik.http.routers.web.rule=Host(`${DOMAIN:?DOMAIN is required}`)
+      - traefik.http.routers.web.entrypoints=websecure
+      - traefik.http.routers.web.tls.certresolver=letsencrypt
+      - traefik.http.routers.web.middlewares=security-headers@file
+      - traefik.http.services.web.loadbalancer.server.port=3001
+    logging: *default-logging
 
-  # -------- Redis --------
-  redis:
-    container_name: luxpair_redis
-    image: redis:7-alpine
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
-    volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+  backend:
+    container_name: luxpair_backend
+    build:
+      context: ../sdt_backend
+      dockerfile: Dockerfile_prod
+    image: luxpair/backend:latest
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      FRONTEND_URL: https://${DOMAIN:?DOMAIN is required}
+      PUBLIC_API_URL: https://${DOMAIN}/api/v1
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:?COOKIE_DOMAIN is required}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      MONGODB_URI: ${MONGODB_URI:?MONGODB_URI is required}
+      REDIS_URL: redis://redis-queues:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      JWT_2FA_SECRET: ${JWT_2FA_SECRET:?JWT_2FA_SECRET is required}
+      TWO_FACTOR_ENCRYPTION_KEY: ${TWO_FACTOR_ENCRYPTION_KEY:?TWO_FACTOR_ENCRYPTION_KEY is required}
+      COOKIE_SECRET: ${COOKIE_SECRET:?COOKIE_SECRET is required}
+      CSRF_SECRET: ${CSRF_SECRET:?CSRF_SECRET is required}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-https://${DOMAIN}/api/v1/auth/google/callback}
+      APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
+      APPLE_CALLBACK_URL: ${APPLE_CALLBACK_URL:-https://${DOMAIN}/api/v1/auth/apple/callback}
+      IMAGES_URL: http://sdt_images:3002
+      IMAGES_TIMEOUT_MS: ${IMAGES_TIMEOUT_MS:-5000}
+      IMAGES_URL_WINDOW_SECONDS: ${IMAGES_URL_WINDOW_SECONDS:-3600}
+      TICKET_ISSUER_SECRET: ${TICKET_ISSUER_SECRET:?TICKET_ISSUER_SECRET is required}
+      CALLBACK_SECRET: ${CALLBACK_SECRET:?CALLBACK_SECRET is required}
+      CCBILL_MERCHANT_ID: ${CCBILL_MERCHANT_ID:-}
+      CCBILL_SUBACCOUNT: ${CCBILL_SUBACCOUNT:-}
+      CCBILL_SALT: ${CCBILL_SALT:-}
+      CCBILL_FLEX_FORM_ID: ${CCBILL_FLEX_FORM_ID:-}
+      CCBILL_DATALINK_USER: ${CCBILL_DATALINK_USER:-}
+      CCBILL_DATALINK_PASS: ${CCBILL_DATALINK_PASS:-}
+      SUBSCRIPTION_WEBHOOK_SECRET: ${SUBSCRIPTION_WEBHOOK_SECRET:-}
+      SUBSCRIPTION_WEBHOOK_TOLERANCE_SECONDS: ${SUBSCRIPTION_WEBHOOK_TOLERANCE_SECONDS:-300}
+      MODERATION_VIDEO_ENABLED: ${MODERATION_VIDEO_ENABLED:-false}
+      LEGAL_COMPANY_NAME: ${LEGAL_COMPANY_NAME:-}
+      LEGAL_COMPANY_NIT: ${LEGAL_COMPANY_NIT:-}
+      LEGAL_COMPANY_ADDRESS: ${LEGAL_COMPANY_ADDRESS:?LEGAL_COMPANY_ADDRESS is required}
+      LEGAL_PRIVACY_EMAIL: ${LEGAL_PRIVACY_EMAIL:?LEGAL_PRIVACY_EMAIL is required}
+      LEGAL_LEGAL_EMAIL: ${LEGAL_LEGAL_EMAIL:?LEGAL_LEGAL_EMAIL is required}
+      LEGAL_DMCA_AGENT: ${LEGAL_DMCA_AGENT:?LEGAL_DMCA_AGENT is required}
+      LEGAL_EU_REPRESENTATIVE: ${LEGAL_EU_REPRESENTATIVE:?LEGAL_EU_REPRESENTATIVE is required}
+      LEGAL_RETENTION_DAYS: ${LEGAL_RETENTION_DAYS:-1825}
+    depends_on:
+      redis-queues:
+        condition: service_healthy
+      sdt_images:
+        condition: service_healthy
     networks:
-      - luxpair
+      - edge
+      - internal
+    restart: unless-stopped
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=luxpair_edge
+      - traefik.http.routers.be-public.rule=Host(`${DOMAIN}`) && (PathPrefix(`/socket.io`) || (Method(`POST`) && Path(`/api/v1/subscriptions/webhook`)))
+      - traefik.http.routers.be-public.priority=100
+      - traefik.http.routers.be-public.entrypoints=websecure
+      - traefik.http.routers.be-public.tls.certresolver=letsencrypt
+      - traefik.http.routers.be-public.middlewares=security-headers@file
+      - traefik.http.services.be-public.loadbalancer.server.port=3000
+    logging: *default-logging
+
+  sdt_images:
+    container_name: luxpair_images
+    build:
+      context: ../sdt_images
+      dockerfile: Dockerfile
+    image: luxpair/images:latest
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      MONGO_URI: ${IMAGES_MONGO_URI:?IMAGES_MONGO_URI is required}
+      REDIS_URL: redis://redis-queues:6379
+      QUEUE_DRIVER: bullmq
+      STORAGE_DRIVER: s3
+      R2_ENDPOINT: ${R2_ENDPOINT:?R2_ENDPOINT is required}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?R2_ACCESS_KEY_ID is required}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?R2_SECRET_ACCESS_KEY is required}
+      R2_PUBLISHED_BUCKET: ${R2_PUBLISHED_BUCKET:?R2_PUBLISHED_BUCKET is required}
+      R2_QUARANTINE_BUCKET: ${R2_QUARANTINE_BUCKET:?R2_QUARANTINE_BUCKET is required}
+      FORENSIC_ENDPOINT: ${FORENSIC_ENDPOINT:?FORENSIC_ENDPOINT is required}
+      FORENSIC_REGION: ${FORENSIC_REGION:-us-east-1}
+      FORENSIC_ACCESS_KEY_ID: ${FORENSIC_ACCESS_KEY_ID:?FORENSIC_ACCESS_KEY_ID is required}
+      FORENSIC_SECRET_ACCESS_KEY: ${FORENSIC_SECRET_ACCESS_KEY:?FORENSIC_SECRET_ACCESS_KEY is required}
+      FORENSIC_BUCKET: ${FORENSIC_BUCKET:?FORENSIC_BUCKET is required}
+      FORENSIC_OBJECT_LOCK: "false"
+      FORENSIC_MASTER_KEY: ${FORENSIC_MASTER_KEY:?FORENSIC_MASTER_KEY is required}
+      FORENSIC_SIGNING_KEY: ${FORENSIC_SIGNING_KEY:?FORENSIC_SIGNING_KEY is required}
+      CALLBACK_URL: http://backend:3000/api/v1/internal/images/callbacks
+      CALLBACK_SECRET: ${CALLBACK_SECRET:?CALLBACK_SECRET is required}
+      PREVIEW_SECRET: ${PREVIEW_SECRET:?PREVIEW_SECRET is required}
+      TICKET_ISSUER_SECRET: ${TICKET_ISSUER_SECRET:?TICKET_ISSUER_SECRET is required}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      REKOGNITION_ENABLED: ${REKOGNITION_ENABLED:-false}
+      PLATFORM_NAME: ${PLATFORM_NAME:-LuxPair}
+      PLATFORM_URL: https://${DOMAIN}
+      PLATFORM_CONTACT_EMAIL: ${PLATFORM_CONTACT_EMAIL:?PLATFORM_CONTACT_EMAIL is required}
+      UPLOAD_HARD_CEILING_BYTES: ${UPLOAD_HARD_CEILING_BYTES:-26214400}
+    depends_on:
+      redis-queues:
+        condition: service_healthy
+    networks:
+      - internal
+    restart: unless-stopped
+    logging: *default-logging
+
+  redis-queues:
+    container_name: luxpair_redis_queues
+    image: redis:7-alpine
+    volumes:
+      - redis_queues_data:/data
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+    networks:
+      - internal
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -80,24 +215,35 @@ services:
         max-size: "50m"
         max-file: "20"
 
-  # -------- Traefik (uncomment for production) --------
-  # traefik:
-  #   container_name: luxpair_traefik
-  #   image: traefik:v3.3
-  #   ports:
-  #     - "80:80"
-  #     - "443:443"
-  #   volumes:
-  #     - /var/run/docker.sock:/var/run/docker.sock:ro
-  #     - ./config/traefik.yml:/etc/traefik/traefik.yml:ro
-  #     - ./letsencrypt:/letsencrypt
-  #   networks:
-  #     - luxpair
-  #   restart: unless-stopped
+  redis-sessions:
+    container_name: luxpair_redis_sessions
+    image: redis:7-alpine
+    volumes:
+      - redis_sessions_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    networks:
+      - internal
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "20"
 
 volumes:
-  redis_data:
+  redis_queues_data:
+  redis_sessions_data:
+  letsencrypt:
 
 networks:
-  luxpair:
+  edge:
+    name: luxpair_edge
+    driver: bridge
+  internal:
+    name: luxpair_internal
     driver: bridge
