@@ -210,7 +210,7 @@ preflight_backend_isolation() {
 resolve_node() {
   local bin
   if command -v asdf >/dev/null 2>&1; then
-    bin="$(cd "$BACKEND_DIR" && asdf which node 2>/dev/null || true)"
+    bin="$(cd "$REPO/sdt_backend" && asdf which node 2>/dev/null || true)"
   fi
   bin="${bin:-$(command -v node)}"
   [[ "$("$bin" -p 'process.versions.node.split(".")[0]')" == "22" ]] || die "se requiere Node 22, encontrado $("$bin" -v) en $bin"
