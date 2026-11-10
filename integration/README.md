@@ -5,7 +5,7 @@ Arnes reutilizable que levanta `sdt_backend` y `sdt_images` REALES, juntos, cont
 ## Requisitos
 
 - Docker con Compose v2 y las imagenes `mongo:8.2.6`, `redis:8.10.1-alpine3.23`, `floci/floci:2.0.1` y `amazon/aws-cli:2.36.44` ya descargadas.
-- Node 22 (el runner resuelve el binario con `asdf which node` desde `sdt_backend/`, porque un shim de asdf ejecutado fuera del repo puede elegir otra version), `pnpm`, `openssl`, `curl`, `ss`, `awk` y las herramientas `rg`, `fd`, `sd`.
+- Node 26 (el runner resuelve el binario con `asdf which node` desde `sdt_backend/`, porque un shim de asdf ejecutado fuera del repo puede elegir otra version), `pnpm`, `openssl`, `curl`, `ss`, `awk` y las herramientas `rg`, `fd`, `sd`.
 - Puertos libres en el host: 3000 (BE), 3001 (Nitro, solo en `--serve`), 3002 (sdt_images), 4566 (Floci), 6380 (Redis), 27018 (Mongo). La infraestructura solo se publica en `127.0.0.1`.
 - Dependencias instaladas en `sdt_backend/` y `sdt_images/` (`pnpm install`), y en `sdt_frontend/` para `--serve`. El runner compila `sdt_backend` con `pnpm build` (el `dist` esta en `.gitignore`) salvo que uses `--skip-build`.
 
@@ -128,7 +128,7 @@ Elimina `luxpair_it_floci_data` y `luxpair_it_mongo`. `run.sh` nunca usa `-v`. P
 
 - `docker-compose.integration.yml`: Mongo, Redis, Floci y el job de buckets.
 - `run.sh`: orquestacion, aislamiento y apagado (`--serve`, `--stop`, `--skip-build`, `--skip-build-frontend`, `--keep-infra`).
-- `scenarios.mjs`: escenarios (Node 22, sin dependencias externas).
+- `scenarios.mjs`: escenarios (Node 26, sin dependencias externas).
 - `fixtures/`: imagenes validas (JPEG y PNG), un PNG truncado y un archivo de texto.
 - `be.env.template`, `images.env.template`: nombres de variables, sin valores.
 - `.gitignore`: ignora `.run/` y cualquier `*.env`.

@@ -213,7 +213,7 @@ resolve_node() {
     bin="$(cd "$REPO/sdt_backend" && asdf which node 2>/dev/null || true)"
   fi
   bin="${bin:-$(command -v node)}"
-  [[ "$("$bin" -p 'process.versions.node.split(".")[0]')" == "22" ]] || die "se requiere Node 22, encontrado $("$bin" -v) en $bin"
+  [[ "$("$bin" -p 'process.versions.node.split(".")[0]')" == "26" ]] || die "se requiere Node 26, encontrado $("$bin" -v) en $bin"
   NODE_BIN="$bin"
   log "usando Node $("$NODE_BIN" -v) ($NODE_BIN)"
 }
