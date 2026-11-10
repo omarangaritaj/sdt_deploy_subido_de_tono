@@ -16,7 +16,8 @@ NITRO_ENV="$RUN_DIR/nitro.env"
 BUILD_DOTENV="$RUN_DIR/build.empty.env"
 SERVE_PID_FILE="$PID_DIR/serve.pid"
 READY_FILE="$RUN_DIR/serve.ready"
-FRONTEND_DIR="$REPO/sdt_frontend"
+FRONTEND_DIR="${FRONTEND_DIR:-$REPO/sdt_frontend}"
+BACKEND_DIR="${BACKEND_DIR:-$REPO/sdt_backend}"
 COMPOSE=(docker compose -p luxpair-it -f "$HERE/docker-compose.integration.yml")
 KEEP_INFRA=0
 SKIP_BUILD=0
@@ -201,7 +202,7 @@ preflight_backend_isolation() {
   assert_local_target REDIS_URL "$(env_value "$BE_ENV" REDIS_URL)"
   local effective
   effective="$(cd "$BE_CWD" && env -i PATH="$(dirname "$NODE_BIN"):$PATH" HOME="$HOME" $(tr '\n' ' ' < "$BE_ENV") \
-    "$NODE_BIN" -e "console.log(require('$REPO/sdt_backend/dist/config/database.config.js').default().uri)")"
+    "$NODE_BIN" -e "console.log(require('$BACKEND_DIR/dist/config/database.config.js').default().uri)")"
   assert_local_target "MONGODB_URI efectiva" "$effective"
   log "aislamiento verificado: cwd sin .env, MONGODB_URI efectiva=$effective"
 }
@@ -209,7 +210,7 @@ preflight_backend_isolation() {
 resolve_node() {
   local bin
   if command -v asdf >/dev/null 2>&1; then
-    bin="$(cd "$REPO/sdt_backend" && asdf which node 2>/dev/null || true)"
+    bin="$(cd "$BACKEND_DIR" && asdf which node 2>/dev/null || true)"
   fi
   bin="${bin:-$(command -v node)}"
   [[ "$("$bin" -p 'process.versions.node.split(".")[0]')" == "22" ]] || die "se requiere Node 22, encontrado $("$bin" -v) en $bin"
@@ -285,9 +286,9 @@ wait_outbox_drained() {
 }
 
 build_backend() {
-  if [[ "$SKIP_BUILD" -eq 1 && -f "$REPO/sdt_backend/dist/main.js" ]]; then return 0; fi
+  if [[ "$SKIP_BUILD" -eq 1 && -f "$BACKEND_DIR/dist/main.js" ]]; then return 0; fi
   log "compilando sdt_backend (dist esta en .gitignore)"
-  (cd "$REPO/sdt_backend" && pnpm build >/dev/null)
+  (cd "$BACKEND_DIR" && pnpm build >/dev/null)
   if [[ ! -f "$REPO/sdt_images/dist/main.js" ]]; then
     log "compilando sdt_images"
     (cd "$REPO/sdt_images" && pnpm build >/dev/null)
@@ -368,7 +369,7 @@ serve() {
   assert_local_target NUXT_REDIS_URL "$(env_value "$NITRO_ENV" NUXT_REDIS_URL)"
   preflight_backend_isolation
   start_images "$IMAGES_ENV"
-  start_service backend "$BE_CWD" "$BE_ENV" "$REPO/sdt_backend/dist/main.js"
+  start_service backend "$BE_CWD" "$BE_ENV" "$BACKEND_DIR/dist/main.js"
   wait_http "$BE_URL_BASE/health" backend
   start_nitro
   assert_only_loopback_connections backend
@@ -397,7 +398,7 @@ main() {
   assert_local_target MONGO_URI "$(env_value "$IMAGES_ENV" MONGO_URI)"
   preflight_backend_isolation
   start_images "$IMAGES_ENV"
-  start_service backend "$BE_CWD" "$BE_ENV" "$REPO/sdt_backend/dist/main.js"
+  start_service backend "$BE_CWD" "$BE_ENV" "$BACKEND_DIR/dist/main.js"
   wait_http "$BE_URL_BASE/health" backend
   assert_only_loopback_connections backend
   assert_only_loopback_connections images

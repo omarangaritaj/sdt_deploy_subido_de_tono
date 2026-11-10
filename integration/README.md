@@ -17,6 +17,7 @@ cd sdt_deploy/integration
 ./run.sh --skip-build         # reutiliza sdt_backend/dist si existe
 ./run.sh --keep-infra         # deja Mongo/Redis/Floci arriba al terminar
 RUN_DIR=/ruta/temporal ./run.sh   # cambia donde van secretos, logs y estado (por defecto ./.run)
+BACKEND_DIR=/ruta/a/sdt_backend FRONTEND_DIR=/ruta/a/sdt_frontend ./run.sh --serve   # compila y arranca otro checkout o worktree en lugar de los directorios hermanos
 ./run.sh --serve              # infra + images + backend + Nitro; compila sdt_frontend; no corre escenarios; queda en primer plano
 ./run.sh --serve --skip-build-frontend   # reutiliza sdt_frontend/.output si existe
 ./run.sh --stop               # apaga todo lo levantado por --serve (sin -v); idempotente
