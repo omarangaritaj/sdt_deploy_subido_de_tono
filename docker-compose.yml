@@ -1,4 +1,4 @@
-name: luxpair
+name: sdt
 
 x-logging: &default-logging
   driver: json-file
@@ -8,12 +8,12 @@ x-logging: &default-logging
 
 services:
   traefik:
-    container_name: luxpair_traefik
+    container_name: sdt_traefik
     image: traefik:v3.6
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
-      - --providers.docker.network=luxpair_edge
+      - --providers.docker.network=sdt_edge
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --entrypoints.web.address=:80
@@ -46,11 +46,11 @@ services:
     logging: *default-logging
 
   frontend:
-    container_name: luxpair_frontend
+    container_name: sdt_frontend
     build:
       context: ../sdt_frontend
       dockerfile: Dockerfile_prod
-    image: luxpair/frontend:latest
+    image: sdt/frontend:latest
     environment:
       NODE_ENV: production
       NUXT_BACKEND_URL: http://backend:3000/api/v1
@@ -72,7 +72,7 @@ services:
     restart: unless-stopped
     labels:
       - traefik.enable=true
-      - traefik.docker.network=luxpair_edge
+      - traefik.docker.network=sdt_edge
       - traefik.http.routers.web.rule=Host(`${DOMAIN:?DOMAIN is required}`)
       - traefik.http.routers.web.entrypoints=websecure
       - traefik.http.routers.web.tls.certresolver=letsencrypt
@@ -81,11 +81,11 @@ services:
     logging: *default-logging
 
   backend:
-    container_name: luxpair_backend
+    container_name: sdt_backend
     build:
       context: ../sdt_backend
       dockerfile: Dockerfile_prod
-    image: luxpair/backend:latest
+    image: sdt/backend:latest
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -146,7 +146,7 @@ services:
     restart: unless-stopped
     labels:
       - traefik.enable=true
-      - traefik.docker.network=luxpair_edge
+      - traefik.docker.network=sdt_edge
       - traefik.http.routers.be-public.rule=Host(`${DOMAIN}`) && (PathPrefix(`/socket.io`) || (Method(`POST`) && Path(`/api/v1/subscriptions/webhook`)))
       - traefik.http.routers.be-public.priority=100
       - traefik.http.routers.be-public.entrypoints=websecure
@@ -156,11 +156,11 @@ services:
     logging: *default-logging
 
   sdt_images:
-    container_name: luxpair_images
+    container_name: sdt_images
     build:
       context: ../sdt_images
       dockerfile: Dockerfile
-    image: luxpair/images:latest
+    image: sdt/images:latest
     environment:
       NODE_ENV: production
       PORT: 3002
@@ -187,7 +187,7 @@ services:
       TICKET_ISSUER_SECRET: ${TICKET_ISSUER_SECRET:?TICKET_ISSUER_SECRET is required}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       REKOGNITION_ENABLED: ${REKOGNITION_ENABLED:-false}
-      PLATFORM_NAME: ${PLATFORM_NAME:-LuxPair}
+      PLATFORM_NAME: ${PLATFORM_NAME:-Subido de Tono}
       PLATFORM_URL: https://${DOMAIN}
       PLATFORM_CONTACT_EMAIL: ${PLATFORM_CONTACT_EMAIL:?PLATFORM_CONTACT_EMAIL is required}
       UPLOAD_HARD_CEILING_BYTES: ${UPLOAD_HARD_CEILING_BYTES:-26214400}
@@ -200,7 +200,7 @@ services:
     logging: *default-logging
 
   redis-queues:
-    container_name: luxpair_redis_queues
+    container_name: sdt_redis_queues
     image: redis:7-alpine
     volumes:
       - redis_queues_data:/data
@@ -220,7 +220,7 @@ services:
         max-file: "20"
 
   redis-sessions:
-    container_name: luxpair_redis_sessions
+    container_name: sdt_redis_sessions
     image: redis:7-alpine
     volumes:
       - redis_sessions_data:/data
@@ -246,8 +246,8 @@ volumes:
 
 networks:
   edge:
-    name: luxpair_edge
+    name: sdt_edge
     driver: bridge
   internal:
-    name: luxpair_internal
+    name: sdt_internal
     driver: bridge

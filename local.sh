@@ -1,7 +1,7 @@
 #!/bin/bash
 
 echo '========================='
-echo ' LuxPair - Build DEV'
+echo ' Subido de Tono - Build DEV'
 echo '========================='
 echo ''
 
@@ -11,13 +11,13 @@ cd "$SCRIPT_DIR"
 # -------- Backend --------
 echo '>> Backend (NestJS)'
 cd ../backend
-docker build -f Dockerfile . -t luxpair/backend:dev
+docker build -f Dockerfile . -t sdt/backend:dev
 echo ''
 
 # -------- Frontend --------
 echo '>> Frontend (Nuxt)'
 cd ../frontend
-docker build -f Dockerfile . -t luxpair/frontend:dev
+docker build -f Dockerfile . -t sdt/frontend:dev
 echo ''
 
 # -------- Levantar servicios --------
@@ -30,7 +30,7 @@ echo ''
 echo '========================='
 echo ' Servicios activos'
 echo '========================='
-docker ps --filter "network=deploy_luxpair" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+docker ps --filter "network=deploy_sdt" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
 echo ''
 echo 'Backend:  http://localhost:3000'
 echo 'Frontend: http://localhost:3001'

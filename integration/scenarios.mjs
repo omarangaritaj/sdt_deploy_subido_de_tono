@@ -13,7 +13,7 @@ const FIXTURES = join(HERE, 'fixtures');
 const STATE_FILE = join(RUN_DIR, 'state.json');
 const PHASE = process.argv[2] ?? 'main';
 const REQUEST_GAP_MS = 280;
-const BE_DB = 'luxpair_it';
+const BE_DB = 'sdt_it';
 const IMG_DB = 'sdt_images_it';
 const PASSWORD = 'Itest#2026pass';
 
@@ -46,7 +46,7 @@ function mongo(db, expression) {
   const script = `EJSON.stringify((${expression}), {relaxed: true})`;
   const out = execFileSync(
     'docker',
-    ['compose', '-p', 'luxpair-it', '-f', COMPOSE_FILE, 'exec', '-T', 'mongo', 'mongosh', '--quiet', `mongodb://localhost:27017/${db}`, '--eval', script],
+    ['compose', '-p', 'sdt-it', '-f', COMPOSE_FILE, 'exec', '-T', 'mongo', 'mongosh', '--quiet', `mongodb://localhost:27017/${db}`, '--eval', script],
     { encoding: 'utf8' },
   );
   const lastLine = out.trim().split('\n').pop();
@@ -85,7 +85,7 @@ class Client {
   constructor(label) {
     this.label = label;
     this.jar = new Map();
-    this.userAgent = `LuxPairIT/1.0 (${label})`;
+    this.userAgent = `SdtIT/1.0 (${label})`;
     this.lastCallAt = 0;
   }
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 echo '========================='
-echo ' LuxPair - Deploy PROD'
+echo ' Subido de Tono - Deploy PROD'
 echo '========================='
 echo ''
 
@@ -36,4 +36,4 @@ echo ''
 echo '========================='
 echo ' Deploy PROD completado'
 echo '========================='
-docker ps --filter "label=com.docker.compose.project=luxpair" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+docker ps --filter "label=com.docker.compose.project=sdt" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"

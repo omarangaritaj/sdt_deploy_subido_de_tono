@@ -28,11 +28,11 @@ El codigo de salida es 0 solo si todos los escenarios pasan. Cada escenario impr
 Que hace `run.sh`, en orden:
 
 1. Genera secretos aleatorios de prueba en `$RUN_DIR/be.env` e `$RUN_DIR/images.env` (modo 600, ignorados por git). Los nombres estan en `be.env.template` e `images.env.template`. `TICKET_ISSUER_SECRET` y `CALLBACK_SECRET` son identicos en ambos servicios; el resto son distintos.
-2. Levanta el proyecto compose `luxpair-it` (Mongo, Redis, Floci) y ejecuta el job `floci_buckets`, que crea los tres buckets de forma idempotente (`head-bucket || mb`).
-3. Reinicia las bases `luxpair_it` y `sdt_images_it`, vacia Redis y siembra `service_config` en `sdt_images_it`.
+2. Levanta el proyecto compose `sdt-it` (Mongo, Redis, Floci) y ejecuta el job `floci_buckets`, que crea los tres buckets de forma idempotente (`head-bucket || mb`).
+3. Reinicia las bases `sdt_it` y `sdt_images_it`, vacia Redis y siembra `service_config` en `sdt_images_it`.
 4. Comprueba el aislamiento del backend, arranca `sdt_images` y luego el backend con `env -i` y el `dist` compilado, y verifica que ambos solo tienen conexiones a loopback.
 5. Ejecuta tres fases de `scenarios.mjs` (`main`, `lost-upload`, `lost-verify`); entre las dos ultimas reinicia `sdt_images` para simular la perdida del callback.
-6. Detiene los procesos y ejecuta `docker compose -p luxpair-it down` SIN `-v`.
+6. Detiene los procesos y ejecuta `docker compose -p sdt-it down` SIN `-v`.
 
 ## Modo `--serve` (entorno para `sdt_e2e`)
 
@@ -43,7 +43,7 @@ Deja el stack completo levantado para pruebas end-to-end de navegador (`../../sd
 3. Arranca `node .output/server/index.mjs` con `env -i`, cwd `$RUN_DIR/cwd-nitro` y el log en `$RUN_DIR/logs/nitro.log`, y espera a `http://localhost:3001/login`.
 4. El BE arranca con `TRUST_PROXY_HOPS=1` (en el modo de escenarios sigue en `0`) y `FRONTEND_URL=http://localhost:3001`, que es el origen del navegador. Con `NUXT_TRUSTED_PROXY_HOPS=1` y `TRUST_PROXY_HOPS=1` el BFF reenvia el ultimo valor de `X-Forwarded-For` y el BE lo usa para el throttling: cada cliente de prueba con su propia IP tiene su propio cubo. Con `0` todo el trafico del BFF comparte `127.0.0.1` y el throttle global (3/s) bloquea cualquier prueba en paralelo.
 5. Comprueba que backend e images solo conectan a loopback. Nitro tiene una unica excepcion: `api.iconify.design:443`, porque `@nuxt/icon` resuelve en servidor los iconos `i-heroicons-*` contra la API publica de Iconify (no hay `@iconify-json/*` local). Cualquier otra conexion no local aborta el arranque.
-6. `--stop` envia TERM al proceso `--serve` y espera, y despues detiene nitro, images, backend y ejecuta `docker compose -p luxpair-it down` sin `-v`. Si el `--serve` murio sin limpiar, `--stop` termina el trabajo igualmente.
+6. `--stop` envia TERM al proceso `--serve` y espera, y despues detiene nitro, images, backend y ejecuta `docker compose -p sdt-it down` sin `-v`. Si el `--serve` murio sin limpiar, `--stop` termina el trabajo igualmente.
 
 ## Decisiones de diseno y por que
 
@@ -68,9 +68,9 @@ Una sola instancia con `noeviction`. Backend y `sdt_images` usan bases logicas d
 
 ### S3 con Floci
 
-`sdt_images/src/storage/storage.module.ts` crea el `S3Client` sin `forcePathStyle`. Con `endpoint=http://localhost:4566` el SDK direcciona `bucket.localhost:4566`; en esta maquina `*.localhost` resuelve a loopback y Floci acepta el estilo virtual-hosted, asi que no hizo falta ninguna adaptacion. Es una dependencia del resolver del sistema: en un contenedor con endpoint `http://floci:4566` el host `bucket.floci` no resolveria. Las URLs prefirmadas tienen la misma forma (`http://luxpair-it-published.localhost:4566/...`), por lo que el cliente de prueba tambien necesita resolver `*.localhost`.
+`sdt_images/src/storage/storage.module.ts` crea el `S3Client` sin `forcePathStyle`. Con `endpoint=http://localhost:4566` el SDK direcciona `bucket.localhost:4566`; en esta maquina `*.localhost` resuelve a loopback y Floci acepta el estilo virtual-hosted, asi que no hizo falta ninguna adaptacion. Es una dependencia del resolver del sistema: en un contenedor con endpoint `http://floci:4566` el host `bucket.floci` no resolveria. Las URLs prefirmadas tienen la misma forma (`http://sdt-it-published.localhost:4566/...`), por lo que el cliente de prueba tambien necesita resolver `*.localhost`.
 
-Floci guarda datos en el volumen `luxpair_it_floci_data` (`FLOCI_STORAGE_MODE=persistent`, montado en `/app/data`). Los objetos de ejecuciones anteriores se conservan aunque se reinicien las bases de datos.
+Floci guarda datos en el volumen `sdt_it_floci_data` (`FLOCI_STORAGE_MODE=persistent`, montado en `/app/data`). Los objetos de ejecuciones anteriores se conservan aunque se reinicien las bases de datos.
 
 ### Defectos que esta prueba detecto
 
@@ -119,10 +119,10 @@ El arnes ejecuta el producto tal cual, sin precargas ni parches: si un escenario
 ## Borrar el volumen persistente de Floci
 
 ```bash
-docker compose -p luxpair-it -f docker-compose.integration.yml down -v
+docker compose -p sdt-it -f docker-compose.integration.yml down -v
 ```
 
-Elimina `luxpair_it_floci_data` y `luxpair_it_mongo`. `run.sh` nunca usa `-v`. Para borrar solo Floci: `docker volume rm luxpair_it_floci_data` con el proyecto detenido.
+Elimina `sdt_it_floci_data` y `sdt_it_mongo`. `run.sh` nunca usa `-v`. Para borrar solo Floci: `docker volume rm sdt_it_floci_data` con el proyecto detenido.
 
 ## Archivos
 

@@ -1,4 +1,4 @@
-name: luxpair-it
+name: sdt-it
 
 services:
   mongo:
@@ -6,7 +6,7 @@ services:
     ports:
       - "127.0.0.1:27018:27017"
     volumes:
-      - luxpair_it_mongo:/data/db
+      - sdt_it_mongo:/data/db
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 3s
@@ -32,7 +32,7 @@ services:
     ports:
       - "127.0.0.1:4566:4566"
     volumes:
-      - luxpair_it_floci_data:/app/data
+      - sdt_it_floci_data:/app/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:4566/_localstack/health"]
       interval: 5s
@@ -46,19 +46,19 @@ services:
         condition: service_healthy
     restart: "no"
     environment:
-      AWS_ACCESS_KEY_ID: ${IT_S3_ACCESS_KEY:-luxpair-it-key}
-      AWS_SECRET_ACCESS_KEY: ${IT_S3_SECRET_KEY:-luxpair-it-secret}
+      AWS_ACCESS_KEY_ID: ${IT_S3_ACCESS_KEY:-sdt-it-key}
+      AWS_SECRET_ACCESS_KEY: ${IT_S3_SECRET_KEY:-sdt-it-secret}
       AWS_DEFAULT_REGION: us-east-1
     entrypoint: ["sh", "-c"]
     command:
       - |
-        for bucket in luxpair-it-published luxpair-it-quarantine luxpair-it-forensic; do
+        for bucket in sdt-it-published sdt-it-quarantine sdt-it-forensic; do
           aws --endpoint-url http://floci:4566 s3api head-bucket --bucket "$$bucket" 2>/dev/null \
             || aws --endpoint-url http://floci:4566 s3 mb "s3://$$bucket"
         done
 
 volumes:
-  luxpair_it_mongo:
-    name: luxpair_it_mongo
-  luxpair_it_floci_data:
-    name: luxpair_it_floci_data
+  sdt_it_mongo:
+    name: sdt_it_mongo
+  sdt_it_floci_data:
+    name: sdt_it_floci_data

@@ -18,7 +18,7 @@ SERVE_PID_FILE="$PID_DIR/serve.pid"
 READY_FILE="$RUN_DIR/serve.ready"
 FRONTEND_DIR="${FRONTEND_DIR:-$REPO/sdt_frontend}"
 BACKEND_DIR="${BACKEND_DIR:-$REPO/sdt_backend}"
-COMPOSE=(docker compose -p luxpair-it -f "$HERE/docker-compose.integration.yml")
+COMPOSE=(docker compose -p sdt-it -f "$HERE/docker-compose.integration.yml")
 KEEP_INFRA=0
 SKIP_BUILD=0
 SKIP_BUILD_FRONTEND=0
@@ -67,7 +67,7 @@ teardown() {
   stop_service backend
   if [[ "$KEEP_INFRA" -eq 0 ]]; then
     "${COMPOSE[@]}" down --remove-orphans >/dev/null 2>&1
-    log "infraestructura detenida (los volumenes luxpair_it_* se conservan)"
+    log "infraestructura detenida (los volumenes sdt_it_* se conservan)"
   else
     log "infraestructura dejada en marcha (--keep-infra)"
   fi
@@ -107,7 +107,7 @@ NODE_ENV=development
 PORT=3000
 FRONTEND_URL=http://localhost:3001
 COOKIE_DOMAIN=localhost
-MONGODB_URI=mongodb://127.0.0.1:27018/luxpair_it
+MONGODB_URI=mongodb://127.0.0.1:27018/sdt_it
 REDIS_URL=redis://127.0.0.1:6380/0
 IMAGES_URL=http://localhost:3002
 JWT_ACCESS_SECRET=$(hex 64)
@@ -139,15 +139,15 @@ REDIS_URL=redis://127.0.0.1:6380/1
 QUEUE_DRIVER=bullmq
 STORAGE_DRIVER=s3
 R2_ENDPOINT=http://localhost:4566
-R2_ACCESS_KEY_ID=luxpair-it-key
-R2_SECRET_ACCESS_KEY=luxpair-it-secret
-R2_PUBLISHED_BUCKET=luxpair-it-published
-R2_QUARANTINE_BUCKET=luxpair-it-quarantine
+R2_ACCESS_KEY_ID=sdt-it-key
+R2_SECRET_ACCESS_KEY=sdt-it-secret
+R2_PUBLISHED_BUCKET=sdt-it-published
+R2_QUARANTINE_BUCKET=sdt-it-quarantine
 FORENSIC_ENDPOINT=http://localhost:4566
 FORENSIC_REGION=us-east-1
-FORENSIC_ACCESS_KEY_ID=luxpair-it-key
-FORENSIC_SECRET_ACCESS_KEY=luxpair-it-secret
-FORENSIC_BUCKET=luxpair-it-forensic
+FORENSIC_ACCESS_KEY_ID=sdt-it-key
+FORENSIC_SECRET_ACCESS_KEY=sdt-it-secret
+FORENSIC_BUCKET=sdt-it-forensic
 FORENSIC_OBJECT_LOCK=false
 FORENSIC_MASTER_KEY=$(hex 32)
 FORENSIC_SIGNING_KEY=$(hex 32)
@@ -157,7 +157,7 @@ PREVIEW_SECRET=$(hex 32)
 TICKET_ISSUER_SECRET=$TICKET_ISSUER_SECRET
 AWS_REGION=us-east-1
 REKOGNITION_ENABLED=false
-PLATFORM_NAME=LuxPairIT
+PLATFORM_NAME=SdtIT
 PLATFORM_URL=http://localhost:3001
 PLATFORM_CONTACT_EMAIL=it@example.test
 UPLOAD_HARD_CEILING_BYTES=26214400
@@ -262,7 +262,7 @@ start_infra() {
 
 reset_databases() {
   "${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval '
-    db.getSiblingDB("luxpair_it").dropDatabase();
+    db.getSiblingDB("sdt_it").dropDatabase();
     db.getSiblingDB("sdt_images_it").dropDatabase();
     db.getSiblingDB("sdt_images_it").service_config.insertOne({
       _id: "runtime",
@@ -272,7 +272,7 @@ reset_databases() {
     });
   ' >/dev/null
   "${COMPOSE[@]}" exec -T redis redis-cli FLUSHALL >/dev/null
-  log "bases luxpair_it y sdt_images_it reiniciadas; moderacion en modo desarrollo sembrada"
+  log "bases sdt_it y sdt_images_it reiniciadas; moderacion en modo desarrollo sembrada"
 }
 
 wait_outbox_drained() {

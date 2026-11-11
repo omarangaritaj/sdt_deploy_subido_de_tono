@@ -42,7 +42,7 @@ services:
       dockerfile: Dockerfile_dev
     ports:
       - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_BACKEND:-3000}:3000"
-      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_BACKEND_DEBUG:-9229}:9229"
+      - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_BACKEND_DEBUG:-9229}:9229"
     env_file:
       - ../sdt_backend/.env
     environment:
@@ -71,8 +71,8 @@ services:
       context: ../sdt_images
       dockerfile: Dockerfile_dev
     ports:
-      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_IMAGES:-3002}:3002"
-      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_IMAGES_DEBUG:-9230}:9230"
+      - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_IMAGES:-3002}:3002"
+      - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_IMAGES_DEBUG:-9230}:9230"
     env_file:
       - ../sdt_images/.env
     environment:
@@ -117,7 +117,7 @@ services:
     container_name: sdt_dev_redis_queues
     image: redis:8.10.1-alpine3.23
     ports:
-      - "${DEV_DATA_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_QUEUES:-6379}:6379"
+      - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_QUEUES:-6379}:6379"
     volumes:
       - redis_queues_data:/data
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
@@ -135,7 +135,7 @@ services:
     container_name: sdt_dev_redis_sessions
     image: redis:8.10.1-alpine3.23
     ports:
-      - "${DEV_DATA_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_SESSIONS:-6381}:6379"
+      - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_SESSIONS:-6381}:6379"
     volumes:
       - redis_sessions_data:/data
     command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction
