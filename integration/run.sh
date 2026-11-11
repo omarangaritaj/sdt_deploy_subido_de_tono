@@ -317,6 +317,7 @@ assert_frontend_build_clean() {
     value="${value#\"}"
     [[ "${line%%=*}" != "NODE_ENV" ]] || continue
     [[ "$value" =~ ^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?(/|$) ]] && continue
+    [[ "$value" =~ ^redis://(localhost|127\.0\.0\.1)(:[0-9]+)?(/[0-9]+)?$ ]] && continue
     [[ ${#value} -ge 12 ]] || continue
     if rg -qF -- "$value" "$FRONTEND_DIR/.output/server" "$FRONTEND_DIR/.output/public" 2>/dev/null; then
       leaked=1
