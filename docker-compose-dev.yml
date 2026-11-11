@@ -1,86 +1,166 @@
+name: sdt-dev
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
 services:
-  # -------- Backend (NestJS) --------
-  backend:
-    container_name: luxpair_backend
-    build:
-      context: ../backend
-      dockerfile: Dockerfile
-    ports:
-      - "${API_PORT:-3000}:3000"
-      - "9229:9229"
-    env_file:
-      - .env
-    environment:
-      - NODE_ENV=development
-      - MONGODB_URI=${MONGODB_URI}
-      - REDIS_URL=${REDIS_URL}
-    volumes:
-      - ../backend/src:/home/node/app/src
-      - /home/node/app/node_modules
-    networks:
-      - luxpair
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "50m"
-        max-file: "10"
-
-  # -------- Frontend (Nuxt) --------
   frontend:
-    container_name: luxpair_frontend
+    container_name: sdt_dev_frontend
     build:
-      context: ../frontend
-      dockerfile: Dockerfile
+      context: ../sdt_frontend
+      dockerfile: Dockerfile_dev
     ports:
-      - "${FE_PORT:-3001}:3000"
+      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_FRONTEND:-4001}:4001"
+    env_file:
+      - ../sdt_frontend/.env
     environment:
-      - NUXT_PUBLIC_API_BASE=${NUXT_PUBLIC_API_BASE}
-      - NUXT_PUBLIC_WS_URL=${NUXT_PUBLIC_WS_URL}
+      NODE_ENV: development
+      NUXT_BACKEND_URL: http://backend:3000/api/v1
+      NUXT_IMAGES_URL: http://sdt_images:3002
+      NUXT_REDIS_URL: redis://redis-sessions:6379
     volumes:
-      - ../frontend/app:/home/node/app/app
-      - ../frontend/server:/home/node/app/server
-      - ../frontend/shared:/home/node/app/shared
-      - ../frontend/public:/home/node/app/public
-      - ../frontend/nuxt.config.ts:/home/node/app/nuxt.config.ts
-      - /home/node/app/node_modules
+      - ../sdt_frontend:/home/node/app
+      - frontend_node_modules:/home/node/app/node_modules
+      - frontend_nuxt:/home/node/app/.nuxt
     depends_on:
-      - backend
+      redis-sessions:
+        condition: service_healthy
+      backend:
+        condition: service_started
     networks:
-      - luxpair
+      - dev
     restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "50m"
-        max-file: "10"
+    logging: *default-logging
 
-  # -------- Redis --------
-  redis:
-    container_name: luxpair_redis
-    image: redis:7-alpine
+  backend:
+    container_name: sdt_dev_backend
+    build:
+      context: ../sdt_backend
+      dockerfile: Dockerfile_dev
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_BACKEND:-3000}:3000"
+      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_BACKEND_DEBUG:-9229}:9229"
+    env_file:
+      - ../sdt_backend/.env
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+      FRONTEND_URL: http://localhost:${DEV_PORT_FRONTEND:-4001}
+      PUBLIC_API_URL: http://localhost:${DEV_PORT_BACKEND:-3000}/api/v1
+      REDIS_URL: redis://redis-queues:6379
+      IMAGES_URL: http://sdt_images:3002
     volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+      - ../sdt_backend:/home/node/app
+      - backend_node_modules:/home/node/app/node_modules
+    depends_on:
+      redis-queues:
+        condition: service_healthy
+      sdt_images:
+        condition: service_started
     networks:
-      - luxpair
+      - dev
+    restart: unless-stopped
+    logging: *default-logging
+
+  sdt_images:
+    container_name: sdt_dev_images
+    build:
+      context: ../sdt_images
+      dockerfile: Dockerfile_dev
+    ports:
+      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_IMAGES:-3002}:3002"
+      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_IMAGES_DEBUG:-9230}:9230"
+    env_file:
+      - ../sdt_images/.env
+    environment:
+      NODE_ENV: development
+      PORT: "3002"
+      REDIS_URL: redis://redis-queues:6379
+      CALLBACK_URL: http://backend:3000/api/v1/internal/images/callbacks
+      PLATFORM_URL: http://localhost:${DEV_PORT_FRONTEND:-4001}
+    volumes:
+      - ../sdt_images:/home/node/app
+      - images_node_modules:/home/node/app/node_modules
+    depends_on:
+      redis-queues:
+        condition: service_healthy
+    networks:
+      - dev
+    restart: unless-stopped
+    logging: *default-logging
+
+#  landing:
+#    container_name: sdt_dev_landing
+#    build:
+#      context: ../sdt_landing
+#      dockerfile: Dockerfile_dev
+#    ports:
+#      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_LANDING:-3004}:3004"
+#    env_file:
+#      - ../sdt_landing/.env
+#    environment:
+#      NODE_ENV: development
+#    volumes:
+#      - ../sdt_landing:/home/node/app
+#      - landing_node_modules:/home/node/app/node_modules
+#      - landing_nuxt:/home/node/app/.nuxt
+#      - landing_data:/home/node/app/.data
+#    networks:
+#      - dev
+#    restart: unless-stopped
+#    logging: *default-logging
+
+  redis-queues:
+    container_name: sdt_dev_redis_queues
+    image: redis:8.10.1-alpine3.23
+    ports:
+      - "${DEV_DATA_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_QUEUES:-6379}:6379"
+    volumes:
+      - redis_queues_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    networks:
+      - dev
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
+
+  redis-sessions:
+    container_name: sdt_dev_redis_sessions
+    image: redis:8.10.1-alpine3.23
+    ports:
+      - "${DEV_DATA_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_SESSIONS:-6381}:6379"
+    volumes:
+      - redis_sessions_data:/data
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy noeviction
+    networks:
+      - dev
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
 
 volumes:
-  redis_data:
+  redis_queues_data:
+  redis_sessions_data:
+  backend_node_modules:
+  images_node_modules:
+  frontend_node_modules:
+  frontend_nuxt:
+  landing_node_modules:
+  landing_nuxt:
+  landing_data:
 
 networks:
-  luxpair:
+  dev:
+    name: sdt_dev
     driver: bridge
