@@ -322,15 +322,15 @@ async function runMain() {
     });
     assert(bogusSession.status === 403 && bogusSession.body.code === 'UPLOAD_SESSION_REQUIRED', `sesion inexistente -> ${bogusSession.status} ${JSON.stringify(bogusSession.body)}`);
     const badConsent = await userA.call('POST', '/media/upload-sessions', { json: { consentId: 'noexiste' } });
-    assert(badConsent.status === 403 && badConsent.body.code === 'UPLOAD_CONSENT_REQUIRED', `consentimiento invalido -> ${badConsent.status} ${JSON.stringify(badConsent.body)}`);
+    assert(badConsent.status === 403 && badConsent.body.code === 'UPLOAD_CONSENT_REQUIRED', `consentimiento incorrecto -> ${badConsent.status} ${JSON.stringify(badConsent.body)}`);
     const badPrefix = await userA.call('POST', '/media/upload-tickets', {
       json: { uploadSessionId: userA.uploadSessionId, prefix: 'nope', contentType: 'image/jpeg', size: 1000 },
     });
-    assert(badPrefix.status === 400, `prefijo invalido -> ${badPrefix.status}`);
+    assert(badPrefix.status === 400, `prefijo incorrecto -> ${badPrefix.status}`);
     const badType = await userA.call('POST', '/media/upload-tickets', {
       json: { uploadSessionId: userA.uploadSessionId, prefix: 'posts', contentType: 'video/mp4', size: 1000 },
     });
-    assert(badType.status === 400, `tipo invalido -> ${badType.status}`);
+    assert(badType.status === 400, `tipo incorrecto -> ${badType.status}`);
     const bytes = fixture('valid-1200x800.jpg');
     const grant = await userA.issueTicket('posts', 'image/jpeg', bytes.length);
     assert(grant.status === 201, `ticket ${grant.status} ${JSON.stringify(grant.body)}`);
@@ -357,7 +357,7 @@ async function runMain() {
     const id = ctx.primary?.imageId;
     assert(id, 'sin imagen de S03');
     const view = await waitImageStatus(id, ['published']);
-    assert(typeof view.transitionedAt === 'string' && !Number.isNaN(Date.parse(view.transitionedAt)), `transitionedAt invalido ${view.transitionedAt}`);
+    assert(typeof view.transitionedAt === 'string' && !Number.isNaN(Date.parse(view.transitionedAt)), `transitionedAt incorrecto ${view.transitionedAt}`);
     assert(view.moderation === 'bypassed', `moderation=${view.moderation} (se esperaba bypassed en dev)`);
     assert(view.correlationId === ctx.primary.grant.correlationId, `correlationId ${view.correlationId}`);
     const row = await waitFor('fila MediaAsset por callback', () => mediaRow(id), { timeoutMs: 60000, intervalMs: 1000 });
@@ -479,7 +479,7 @@ async function runMain() {
     return `PNG truncado: 202 -> images=blocked reason=CORRUPT_IMAGE -> BE blocked/CORRUPT_IMAGE -> GET /media/:id rejection=corrupt_image key=null; strikes=0; transitionedAt == occurredAt == lastEventAt y reason iguales en sdt_images, callback y BE; texto plano: 415 UNSUPPORTED_IMAGE sin activo`;
   });
 
-  await scenario('S10', 'borde (d): callback con firma invalida -> 401; firma valida replicada -> 200 idempotente', async () => {
+  await scenario('S10', 'borde (d): callback con firma incorrecta -> 401; firma valida replicada -> 200 idempotente', async () => {
     const payload = ctx.primary?.callbackBody;
     assert(payload, 'sin cuerpo de callback de S04');
     const body = JSON.stringify(payload);
@@ -491,7 +491,7 @@ async function runMain() {
       });
     const wrong = await post(`sha256=${createHmac('sha256', 'otro-secreto-de-prueba-0123456789abcdef').update(body).digest('hex')}`);
     const missing = await post(null);
-    assert(wrong.status === 401 && missing.status === 401, `firma invalida=${wrong.status} sin firma=${missing.status}`);
+    assert(wrong.status === 401 && missing.status === 401, `firma incorrecta=${wrong.status} sin firma=${missing.status}`);
     const before = {
       events: await mongo(BE_DB, 'db.processed_image_events.countDocuments({})'),
       row: await mediaRow(ctx.primary.view.id),
@@ -509,10 +509,10 @@ async function runMain() {
     assert(after.row.status === 'published' && after.row.lastEventAt === before.row.lastEventAt, 'la fila cambio tras la replica');
     const strikes = await mongo(BE_DB, 'db.moderation_strikes.countDocuments({})');
     assert(strikes === 0, `strikes=${strikes}`);
-    return `firma invalida=401 sin firma=401; replica firmada x2=200/200; processed_image_events ${before.events}->${after.events} (clave sha256 del cuerpo ${dedupeHit ? 'presente' : 'ausente'}); fila intacta (lastEventAt igual); strikes=0`;
+    return `firma incorrecta=401 sin firma=401; replica firmada x2=200/200; processed_image_events ${before.events}->${after.events} (clave sha256 del cuerpo ${dedupeHit ? 'presente' : 'ausente'}); fila intacta (lastEventAt igual); strikes=0`;
   });
 
-  await scenario('S11', 'borde (f): GET /v1/images?correlationId= invalido -> 400 y valido -> la imagen', async () => {
+  await scenario('S11', 'borde (f): GET /v1/images?correlationId= incorrecto -> 400 y valido -> la imagen', async () => {
     const bad = await imagesGet('/v1/images?correlationId=' + encodeURIComponent('no valido!'));
     assert(bad.status === 400 && bad.body.code === 'INVALID_CORRELATION_ID', `${bad.status} ${JSON.stringify(bad.body)}`);
     const missing = await imagesGet('/v1/images');
@@ -521,7 +521,7 @@ async function runMain() {
     assert(good.status === 200 && good.body.images.length === 1 && good.body.images[0].id === ctx.primary.imageId, `${good.status} ${JSON.stringify(good.body).slice(0, 200)}`);
     const unknown = await imagesGet('/v1/images?correlationId=upload:' + '0'.repeat(24));
     assert(unknown.status === 200 && unknown.body.images.length === 0, `desconocido ${unknown.status}`);
-    return `invalido=400 INVALID_CORRELATION_ID; sin parametro=400; real=200 [${short(good.body.images[0].id)}]; desconocido=200 []`;
+    return `incorrecto=400 INVALID_CORRELATION_ID; sin parametro=400; real=200 [${short(good.body.images[0].id)}]; desconocido=200 []`;
   });
 
   await scenario('S12', 'borde (g): borrado por galeria y boveda, POST /media/urls deja de devolver la clave', async () => {

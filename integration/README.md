@@ -102,8 +102,8 @@ El arnes ejecuta el producto tal cual, sin precargas ni parches: si un escenario
 | S07 | Checksum incorrecto, ticket consumido, cabecera ausente |
 | S08 | Reutilizacion de ticket |
 | S09 | PNG truncado (`CORRUPT_IMAGE`, `rejection`, sin strike) y archivo de texto (415) |
-| S10 | Callback con firma invalida y replica firmada idempotente |
-| S11 | `GET /v1/images?correlationId=` con valores invalidos, reales y desconocidos |
+| S10 | Callback con firma incorrecta y replica firmada idempotente |
+| S11 | `GET /v1/images?correlationId=` con valores incorrectos, reales y desconocidos |
 | S12 | Borrado por galeria y por boveda y su efecto en `POST /media/urls` |
 | S13a-c | Callback perdido, read-through y `UploadIntentsSweeper` |
 
