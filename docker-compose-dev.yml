@@ -81,12 +81,20 @@ services:
       REDIS_URL: redis://redis-queues:6379
       CALLBACK_URL: http://backend:3000/api/v1/internal/images/callbacks
       PLATFORM_URL: http://localhost:${DEV_PORT_FRONTEND:-4001}
+      STORAGE_DRIVER: s3
+      R2_ENDPOINT: http://s3.localhost:4566
+      R2_PUBLISHED_BUCKET: dev-published
+      R2_QUARANTINE_BUCKET: dev-quarantine
+      FORENSIC_ENDPOINT: http://s3.localhost:4566
+      FORENSIC_BUCKET: dev-forensic
     volumes:
       - ../sdt_images:/home/node/app
       - images_node_modules:/home/node/app/node_modules
     depends_on:
       redis-queues:
         condition: service_healthy
+      floci_buckets:
+        condition: service_completed_successfully
     networks:
       - dev
     restart: unless-stopped
@@ -112,6 +120,71 @@ services:
 #      - dev
 #    restart: unless-stopped
 #    logging: *default-logging
+
+  floci:
+    container_name: sdt_dev_floci
+    image: floci/floci:2.0.1
+    environment:
+      FLOCI_STORAGE_MODE: persistent
+      FLOCI_STORAGE_PERSISTENT_PATH: /app/data
+      FLOCI_SERVICES_UI_ENABLED: "false"
+    ports:
+      - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_FLOCI:-4566}:4566"
+    volumes:
+      - floci_data:/app/data
+    networks:
+      dev:
+        aliases:
+          - s3.localhost
+          - dev-published.s3.localhost
+          - dev-quarantine.s3.localhost
+          - dev-forensic.s3.localhost
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *default-logging
+
+  floci_ui:
+    container_name: sdt_dev_floci_ui
+    image: floci/floci-ui:0.7.0
+    ports:
+      - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_FLOCI_UI:-4500}:4500"
+    environment:
+      FLOCI_ENDPOINT: http://floci:4566
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: dev
+      AWS_SECRET_ACCESS_KEY: dev
+    depends_on:
+      floci:
+        condition: service_healthy
+    networks:
+      - dev
+    restart: unless-stopped
+    logging: *default-logging
+
+  floci_buckets:
+    container_name: sdt_dev_floci_buckets
+    image: amazon/aws-cli:2.36.44
+    depends_on:
+      floci:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: dev
+      AWS_SECRET_ACCESS_KEY: dev
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for bucket in dev-published dev-quarantine dev-forensic; do
+          aws --endpoint-url http://floci:4566 s3api head-bucket --bucket "$$bucket" 2>/dev/null \
+            || aws --endpoint-url http://floci:4566 s3 mb "s3://$$bucket"
+        done
+    networks:
+      - dev
 
   redis-queues:
     container_name: sdt_dev_redis_queues
@@ -152,6 +225,7 @@ services:
 volumes:
   redis_queues_data:
   redis_sessions_data:
+  floci_data:
   backend_node_modules:
   images_node_modules:
   frontend_node_modules:

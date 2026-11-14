@@ -37,6 +37,20 @@ openssl rand -hex 32      # FORENSIC_MASTER_KEY y FORENSIC_SIGNING_KEY (64 hex c
 
 Los scripts asumen que `sdt_backend`, `sdt_frontend` y `sdt_images` son carpetas hermanas de `sdt_deploy`.
 
+## Desarrollo (`docker-compose-dev.yml`)
+
+```bash
+docker compose -f docker-compose-dev.yml up
+```
+
+El stack de desarrollo incluye Floci (S3 local) y `sdt_images` lo usa con `STORAGE_DRIVER=s3` (las variables se fijan en el compose y pisan a `sdt_images/.env`). El job `floci_buckets` crea `dev-published`, `dev-quarantine` y `dev-forensic` de forma idempotente; los objetos persisten en el volumen `floci_data`.
+
+Por que el endpoint es `http://s3.localhost:4566`: `sdt_images` firma las URLs con ese mismo host y las consume el navegador. El cliente S3 usa estilo virtual-hosted, asi que la URL queda como `http://dev-published.s3.localhost:4566/...`. Docker resuelve esos nombres dentro de la red gracias a los alias de red de `floci`, y el navegador resuelve cualquier `*.localhost` a loopback, donde Floci publica el puerto `4566`. Cambiar el endpoint a `http://floci:4566` rompe las imagenes en el navegador.
+
+La consola web de Floci esta en `http://localhost:4500` (seccion Storage para navegar los buckets). Es el servicio explicito `floci_ui`, y Floci lleva `FLOCI_SERVICES_UI_ENABLED=false`: el sidecar que Floci arranca solo exige montar `/var/run/docker.sock` en el contenedor, y eso le daria control sobre el Docker del host. `DEV_PORT_FLOCI_UI` cambia el puerto publicado.
+
+Para borrar las imagenes locales: `docker compose -f docker-compose-dev.yml down` y `docker volume rm sdt-dev_floci_data`. `DEV_PORT_FLOCI` cambia el puerto publicado en el host, pero el endpoint de `sdt_images` y el puerto en las URLs firmadas seguiran siendo `4566`.
+
 ## Verificacion local de dos replicas (`scale-out/`)
 
 ```bash
