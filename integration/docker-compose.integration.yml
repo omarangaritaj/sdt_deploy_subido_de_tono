@@ -30,7 +30,7 @@ services:
       FLOCI_STORAGE_MODE: persistent
       FLOCI_STORAGE_PERSISTENT_PATH: /app/data
     ports:
-      - "127.0.0.1:4566:4566"
+      - "127.0.0.1:${IT_FLOCI_PORT:-4666}:4566"
     volumes:
       - sdt_it_floci_data:/app/data
     healthcheck:
