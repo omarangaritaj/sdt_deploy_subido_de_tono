@@ -6,8 +6,9 @@ Despliegue de Subido de Tono con un solo `docker-compose.yml`: Traefik, frontend
 
 - Solo Traefik publica puertos (80 y 443). Ningun otro servicio publica puertos.
 - Red `sdt_edge`: Traefik, frontend y backend. Red `sdt_internal`: frontend, backend, sdt_images y los Redis.
-- Traefik enruta el dominio publico (`DOMAIN`) al frontend. Al backend solo llegan `/socket.io` (namespaces `/chat`, `/channels` y `video`) y `POST /api/v1/subscriptions/webhook` (CCBill). El resto del backend y todo sdt_images son inaccesibles desde fuera.
+- Traefik enruta el dominio publico (`DOMAIN`) al frontend. Al backend solo llegan `/socket.io` (namespaces `/chat`, `/channels`, `/realtime` y `video`) y `POST /api/v1/subscriptions/webhook` (CCBill). El resto del backend y todo sdt_images son inaccesibles desde fuera.
 - Redis `redis-queues` (BullMQ del backend y de sdt_images) y `redis-sessions` (sesiones del BFF) son instancias separadas, ambas con `noeviction`: una cola o una sesion nunca se descarta en silencio; si la memoria se llena, la escritura falla de forma visible. Las claves de sesion llevan TTL, pero `volatile-lru` seguiria pudiendo expulsar sesiones activas bajo presion.
+- El backend corre con `BACKEND_REPLICAS` réplicas (2 por defecto). Las réplicas comparten estado a través de `redis-queues`: adaptador Redis de Socket.IO, presencia, throttler, coalescing de salas y locks de crons (detalle en `sdt_backend/docs/realtime.md`). Traefik fija cada cliente de `/socket.io` a una réplica con la cookie `sdt_be_affinity` (necesario para el transporte polling de Socket.IO). El BFF llama a `http://backend:3000`, que Docker reparte entre réplicas: HTTP no necesita afinidad.
 - MongoDB es externo (Atlas). `MONGODB_URI` (backend) e `IMAGES_MONGO_URI` (sdt_images) deben apuntar a bases distintas, idealmente con credenciales distintas.
 
 ## Configuracion
