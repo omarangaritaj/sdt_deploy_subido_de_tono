@@ -1,0 +1,29 @@
+name: sdt-so
+
+services:
+  mongo:
+    image: mongo:8.2.6
+    ports:
+      - "127.0.0.1:${SO_MONGO_PORT:-27028}:27017"
+    volumes:
+      - sdt_so_mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8.10.1-alpine3.23
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${SO_REDIS_PORT:-6390}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  sdt_so_mongo:
+    name: sdt_so_mongo

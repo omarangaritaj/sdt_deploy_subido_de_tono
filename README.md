@@ -37,6 +37,18 @@ openssl rand -hex 32      # FORENSIC_MASTER_KEY y FORENSIC_SIGNING_KEY (64 hex c
 
 Los scripts asumen que `sdt_backend`, `sdt_frontend` y `sdt_images` son carpetas hermanas de `sdt_deploy`.
 
+## Verificacion local de dos replicas (`scale-out/`)
+
+```bash
+./scale-out/run.sh            # levanta infraestructura, dos replicas, verifica y limpia
+./scale-out/run.sh --keep     # deja Mongo y Redis en marcha al terminar
+./scale-out/run.sh --build    # recompila el backend antes de arrancar
+```
+
+Levanta Mongo (`127.0.0.1:27028`) y Redis (`127.0.0.1:6390`) en el proyecto docker `sdt-so`, dos procesos `node dist/main.js` del backend (puertos 3300 y 3301, mismo entorno generado con secretos aleatorios) y ejecuta `scale-out/verify.mjs`. El verificador registra un autor y un fan, el autor publica un post publico por la replica 1 y escucha `post:<id>` desde `/realtime` en la replica 2; el fan da like y comenta por la replica 1 y se exige `post:counters` con `likesCount` 1 y luego `commentsCount` 1 en la replica 2 en menos de 10 s. Despues comprueba que un `chat:message` enviado en la replica 1 llega al destinatario conectado a `/chat` en la replica 2 y queda marcado como entregado. Sale con codigo distinto de 0 si algo falla; los logs quedan en `scale-out/.run/logs/`.
+
+Requiere Docker, Node 26 (se resuelve con asdf desde el backend), pnpm, openssl y el backend con `feat/realtime-scale-out`. `BACKEND_DIR` apunta a otro checkout del backend; `SO_MONGO_PORT`, `SO_REDIS_PORT`, `SO_BACKEND_PORT_1` y `SO_BACKEND_PORT_2` cambian los puertos. No comparte puertos ni proyecto con `integration/` (`sdt-it`) ni con el stack de desarrollo.
+
 ## Validacion
 
 ```bash
