@@ -38,7 +38,6 @@ async function main() {
       profileId: String(profile._id),
       token,
       memberGenders: (profile.members || []).map((member) => member.gender),
-      photoCount: Math.min(Math.max((profile.profilePhotos || []).length, 2), 4),
     });
   }
   process.stdout.write(JSON.stringify(sessions));

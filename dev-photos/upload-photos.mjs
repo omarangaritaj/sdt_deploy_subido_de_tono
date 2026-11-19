@@ -1,52 +1,89 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client, argument, here, openUploadSession, runInContainer, uploadAndPublish } from './lib.mjs';
 
-const LIMIT = argument('limit', '0');
+const LIMIT = Number(argument('limit', '0'));
 const ONLY = argument('email', '');
-const POOL_SIZE = 100;
+const APPLY = process.argv.includes('--apply');
+const PORTRAIT_POOL_SIZE = 100;
 
-const mintSessions = () => JSON.parse(runInContainer('mint-sessions.cjs', [LIMIT, ONLY]));
+const gallery = JSON.parse(readFileSync(join(here, 'gallery', 'manifest.json'), 'utf8'));
 
-const cursors = { men: 0, women: 0 };
-const nextPhoto = (pool) => join(here, pool, `${cursors[pool]++ % POOL_SIZE}.jpg`);
+const cursors = { men: 0, women: 0, gallery: 0 };
 
-const poolFor = (gender, position) => {
+const nextPortrait = (pool) => join(here, pool, `${cursors[pool]++ % PORTRAIT_POOL_SIZE}.jpg`);
+const nextGalleryImage = () => join(here, 'gallery', gallery[cursors.gallery++ % gallery.length].file);
+
+const portraitPool = (gender, position) => {
   if (gender === 'male') return 'men';
   if (gender === 'female') return 'women';
   return position % 2 === 0 ? 'women' : 'men';
 };
 
-const photosFor = (session) =>
-  Array.from({ length: session.photoCount }, (_, position) =>
-    nextPhoto(poolFor(session.memberGenders[position % Math.max(session.memberGenders.length, 1)], position)),
-  );
+const listPending = () => JSON.parse(runInContainer('list-placeholder-photos.cjs', [ONLY]));
 
-const restoreProfile = async (session) => {
-  const client = new Client(session.token);
+const mintToken = (email) => JSON.parse(runInContainer('mint-sessions.cjs', ['0', email]))[0].token;
+
+const applyKeys = (payload) => JSON.parse(runInContainer('apply-photo-keys.cjs', [JSON.stringify(payload)]));
+
+const photoFile = (photo, pending) =>
+  photo.isProfile ? nextPortrait(portraitPool(pending.memberGenders[0], pending.photos.indexOf(photo))) : nextGalleryImage();
+
+const restoreProfile = async (pending) => {
+  const client = new Client(mintToken(pending.email));
   const uploadSessionId = await openUploadSession(client);
-  const files = photosFor(session);
-  const keys = [];
-  for (const file of files) keys.push(await uploadAndPublish(client, uploadSessionId, 'avatars', file));
-  await client.graphql('mutation($input: UpdateOwnProfileInput!) { updateOwnProfile(input: $input) { profilePhotos } }', {
-    input: { profilePhotos: keys },
-  });
-  return { email: session.email, profileId: session.profileId, files: files.map((file) => file.slice(here.length + 1)), keys };
+  const replaced = { photos: [], members: [] };
+  let failure = null;
+  try {
+    for (const photo of pending.photos) {
+      const file = photoFile(photo, pending);
+      const newKey = await uploadAndPublish(client, uploadSessionId, 'photos', file);
+      replaced.photos.push({
+        photoId: photo.photoId,
+        oldKey: photo.key,
+        newKey,
+        isProfile: photo.isProfile,
+        file: file.slice(here.length + 1),
+      });
+    }
+    for (const member of pending.members) {
+      const file = nextPortrait(portraitPool(member.gender, member.index));
+      const newKey = await uploadAndPublish(client, uploadSessionId, 'avatars', file);
+      replaced.members.push({ index: member.index, oldKey: member.key, newKey, file: file.slice(here.length + 1) });
+    }
+  } catch (error) {
+    failure = error;
+  }
+  const counts = applyKeys({ profileId: pending.profileId, ...replaced });
+  if (failure) throw failure;
+  return { email: pending.email, profileId: pending.profileId, counts, replaced };
+};
+
+const describePending = (pendingList) => {
+  const photos = pendingList.reduce((sum, item) => sum + item.photos.length, 0);
+  const members = pendingList.reduce((sum, item) => sum + item.members.length, 0);
+  return { photos, members };
 };
 
 const main = async () => {
-  const sessions = mintSessions();
-  console.log(`Perfiles a procesar: ${sessions.length}`);
+  let pendingList = listPending();
+  if (LIMIT > 0) pendingList = pendingList.slice(0, LIMIT);
+  const { photos, members } = describePending(pendingList);
+  console.log(`Perfiles con placeholders: ${pendingList.length}, fotos: ${photos}, avatares de integrantes: ${members}`);
+  if (!APPLY) {
+    console.log('Simulación: no se subió nada. Repite con --apply para subir y reemplazar las claves.');
+    return;
+  }
   const done = [];
   const failed = [];
-  for (const session of sessions) {
+  for (const pending of pendingList) {
     try {
-      const result = await restoreProfile(session);
+      const result = await restoreProfile(pending);
       done.push(result);
-      console.log(`OK    ${session.email} (${result.keys.length} fotos)`);
+      console.log(`OK    ${pending.email} (${result.counts.photos} fotos, ${result.counts.members} integrantes)`);
     } catch (error) {
-      failed.push({ email: session.email, error: error.message });
-      console.log(`FALLO ${session.email}: ${error.message}`);
+      failed.push({ email: pending.email, error: error.message });
+      console.log(`FALLO ${pending.email}: ${error.message}`);
     }
   }
   writeFileSync(join(here, 'last-run.json'), JSON.stringify({ done, failed }, null, 2));

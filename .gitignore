@@ -1,3 +1,4 @@
 .env
 letsencrypt/
 scale-out/.run/
+dev-photos/last-*.json
