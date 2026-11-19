@@ -11,6 +11,9 @@ export const argument = (name, fallback) => {
   return found ? found.slice(name.length + 3) : fallback;
 };
 
+export const argumentList = (name) =>
+  process.argv.filter((value) => value.startsWith(`--${name}=`)).map((value) => value.slice(name.length + 3));
+
 export const BACKEND = argument('backend', 'http://127.0.0.1:3000/api/v1');
 export const IMAGES = argument('images', 'http://127.0.0.1:3002');
 export const CONTAINER = argument('container', 'sdt_dev_backend');
