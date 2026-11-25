@@ -127,7 +127,6 @@ TICKET_ISSUER_SECRET=$TICKET_ISSUER_SECRET
 CALLBACK_SECRET=$CALLBACK_SECRET
 IMAGES_URL_WINDOW_SECONDS=15
 IMAGES_TIMEOUT_MS=5000
-IMAGES_INTENT_SWEEP_INTERVAL_MS=3000
 TRUST_PROXY_HOPS=$BE_TRUST_HOPS
 PUBLIC_API_URL=$BE_URL_BASE
 EOF
@@ -268,6 +267,10 @@ reset_databases() {
   "${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval '
     db.getSiblingDB("sdt_it").dropDatabase();
     db.getSiblingDB("sdt_images_it").dropDatabase();
+    db.getSiblingDB("sdt_it").platform_settings.insertOne({
+      _id: "platform",
+      imagesIntentSweepIntervalMs: 3000
+    });
     db.getSiblingDB("sdt_images_it").service_config.insertOne({
       _id: "runtime",
       moderationEnabled: false,
@@ -276,7 +279,7 @@ reset_databases() {
     });
   ' >/dev/null
   "${COMPOSE[@]}" exec -T redis redis-cli FLUSHALL >/dev/null
-  log "bases sdt_it y sdt_images_it reiniciadas; moderacion en modo desarrollo sembrada"
+  log "bases sdt_it y sdt_images_it reiniciadas; moderacion en modo desarrollo y platform_settings (barrido de intents cada 3 s) sembrados"
 }
 
 wait_outbox_drained() {

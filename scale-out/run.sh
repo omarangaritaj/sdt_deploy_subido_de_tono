@@ -91,6 +91,17 @@ start_infra() {
   "${COMPOSE[@]}" up -d --wait mongo redis
 }
 
+seed_platform_settings() {
+  "${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval '
+    db.getSiblingDB("'"$MONGO_DB"'").platform_settings.updateOne(
+      { _id: "platform" },
+      { $set: { imagesIntentSweepIntervalMs: 3000 } },
+      { upsert: true }
+    );
+  ' >/dev/null
+  log "platform_settings sembrado en $MONGO_DB: imagesIntentSweepIntervalMs=3000"
+}
+
 build_backend() {
   if [[ "$FORCE_BUILD" -eq 0 && -f "$BACKEND_DIR/dist/main.js" ]]; then
     log "dist existente en $BACKEND_DIR (usa --build para recompilar)"
@@ -122,7 +133,6 @@ TICKET_ISSUER_SECRET=$(hex 32)
 CALLBACK_SECRET=$(hex 32)
 IMAGES_URL_WINDOW_SECONDS=15
 IMAGES_TIMEOUT_MS=5000
-IMAGES_INTENT_SWEEP_INTERVAL_MS=3000
 TRUST_PROXY_HOPS=0
 PUBLIC_API_URL=http://localhost:$SO_BACKEND_PORT_1/api/v1
 ENVEOF
@@ -167,6 +177,7 @@ main() {
 
   resolve_node
   start_infra
+  seed_platform_settings
   build_backend
   write_backend_env
   start_replica replica-1 "$SO_BACKEND_PORT_1"

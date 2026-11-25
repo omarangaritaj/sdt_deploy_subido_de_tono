@@ -87,7 +87,7 @@ El arnes ejecuta el producto tal cual, sin precargas ni parches: si un escenario
 `sdt_images` se reinicia con `CALLBACK_URL` apuntando a un puerto muerto, se suben tres imagenes (valida, corrupta y valida) y el runner verifica que `sdt_images` las resuelve pero el BE no conoce ninguna fila. Antes de restablecer el servicio se borran los callbacks pendientes de la outbox de `sdt_images` para simular su perdida definitiva (si no, los reintentos los entregarian). Despues:
 
 - La tercera imagen converge por read-through en `GET /media/:id`.
-- Las dos primeras convergen solo por `UploadIntentsSweeper`: el runner retrasa 31 minutos el `createdAt` de sus intents (el sweeper solo mira intents de mas de 30 min) y el intervalo de barrido esta en 3 s (`IMAGES_INTENT_SWEEP_INTERVAL_MS`).
+- Las dos primeras convergen solo por `UploadIntentsSweeper`: el runner retrasa 31 minutos el `createdAt` de sus intents (el sweeper solo mira intents de mas de 30 min) y el intervalo de barrido esta en 3 s (`imagesIntentSweepIntervalMs`, que `run.sh` siembra en `platform_settings` de `sdt_it`).
 
 ## Que cubre
 
