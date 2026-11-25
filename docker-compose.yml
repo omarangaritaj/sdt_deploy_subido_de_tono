@@ -200,7 +200,7 @@ services:
 
   redis-queues:
     container_name: sdt_redis_queues
-    image: redis:7-alpine
+    image: redis:8.10.1-alpine3.23
     volumes:
       - redis_queues_data:/data
     command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
@@ -220,7 +220,7 @@ services:
 
   redis-sessions:
     container_name: sdt_redis_sessions
-    image: redis:7-alpine
+    image: redis:8.10.1-alpine3.23
     volumes:
       - redis_sessions_data:/data
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
