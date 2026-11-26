@@ -27,8 +27,8 @@ El codigo de salida es 0 solo si todos los escenarios pasan. Cada escenario impr
 
 Que hace `run.sh`, en orden:
 
-1. Genera secretos aleatorios de prueba en `$RUN_DIR/be.env` e `$RUN_DIR/images.env` (modo 600, ignorados por git). Los nombres estan en `be.env.template` e `images.env.template`. `TICKET_ISSUER_SECRET` y `CALLBACK_SECRET` son identicos en ambos servicios; el resto son distintos.
-2. Levanta el proyecto compose `sdt-it` (Mongo, Redis, Floci) y ejecuta el job `floci_buckets`, que crea los tres buckets de forma idempotente (`head-bucket || mb`).
+1. Genera secretos aleatorios de prueba en `$RUN_DIR/be.env` e `$RUN_DIR/images.env` (modo 600, ignorados por git). Los nombres estan en `be.env.template` e `images.env.template`. `TICKET_ISSUER_SECRET`, `CALLBACK_SECRET` y `PUBLIC_COPIES_SECRET` son identicos en ambos servicios; el resto son distintos. `PUBLIC_WEB_BASE_URL` (`http://sdt-it-public-web.localhost:<IT_FLOCI_PORT>`) tambien es la misma en los dos: `sdt_images` la usa para construir la URL de cada copia publica y el backend para reconocer esas URLs al barrer copias. El backend corre con `NODE_ENV=development` y sin `LANDING_PUBLIC_MONGODB_URI`, asi que no proyecta nada al sitio publico.
+2. Levanta el proyecto compose `sdt-it` (Mongo, Redis, Floci) y ejecuta el job `floci_buckets`, que crea los cuatro buckets (`sdt-it-published`, `sdt-it-quarantine`, `sdt-it-forensic` y `sdt-it-public-web`) de forma idempotente (`head-bucket || mb`).
 3. Reinicia las bases `sdt_it` y `sdt_images_it`, vacia Redis y siembra `service_config` en `sdt_images_it`.
 4. Comprueba el aislamiento del backend, arranca `sdt_images` y luego el backend con `env -i` y el `dist` compilado, y verifica que ambos solo tienen conexiones a loopback.
 5. Ejecuta tres fases de `scenarios.mjs` (`main`, `lost-upload`, `lost-verify`); entre las dos ultimas reinicia `sdt_images` para simular la perdida del callback.

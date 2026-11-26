@@ -21,6 +21,7 @@ services:
       NUXT_BACKEND_URL: http://backend:3000/api/v1
       NUXT_IMAGES_URL: http://sdt_images:3002
       NUXT_REDIS_URL: redis://redis-sessions:6379
+      NUXT_PUBLIC_LANDING_URL: http://localhost:${DEV_PORT_LANDING:-3004}
     volumes:
       - ../sdt_frontend:/home/node/app
       - frontend_node_modules:/home/node/app/node_modules
@@ -52,6 +53,8 @@ services:
       PUBLIC_API_URL: http://localhost:${DEV_PORT_BACKEND:-3000}/api/v1
       REDIS_URL: redis://redis-queues:6379
       IMAGES_URL: http://sdt_images:3002
+      PUBLIC_SITE_BASE_URL: http://localhost:${DEV_PORT_LANDING:-3004}
+      PUBLIC_WEB_BASE_URL: http://dev-public-web.s3.localhost:4566
     volumes:
       - ../sdt_backend:/home/node/app
       - backend_node_modules:/home/node/app/node_modules
@@ -85,6 +88,8 @@ services:
       R2_ENDPOINT: http://s3.localhost:4566
       R2_PUBLISHED_BUCKET: dev-published
       R2_QUARANTINE_BUCKET: dev-quarantine
+      R2_PUBLIC_WEB_BUCKET: dev-public-web
+      PUBLIC_WEB_BASE_URL: http://dev-public-web.s3.localhost:4566
       FORENSIC_ENDPOINT: http://s3.localhost:4566
       FORENSIC_BUCKET: dev-forensic
     volumes:
@@ -138,6 +143,7 @@ services:
           - s3.localhost
           - dev-published.s3.localhost
           - dev-quarantine.s3.localhost
+          - dev-public-web.s3.localhost
           - dev-forensic.s3.localhost
     restart: unless-stopped
     healthcheck:
@@ -179,7 +185,7 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - |
-        for bucket in dev-published dev-quarantine dev-forensic; do
+        for bucket in dev-published dev-quarantine dev-forensic dev-public-web; do
           aws --endpoint-url http://floci:4566 s3api head-bucket --bucket "$$bucket" 2>/dev/null \
             || aws --endpoint-url http://floci:4566 s3 mb "s3://$$bucket"
         done

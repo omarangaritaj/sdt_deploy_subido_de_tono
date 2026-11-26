@@ -52,7 +52,7 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - |
-        for bucket in sdt-it-published sdt-it-quarantine sdt-it-forensic; do
+        for bucket in sdt-it-published sdt-it-quarantine sdt-it-forensic sdt-it-public-web; do
           aws --endpoint-url http://floci:4566 s3api head-bucket --bucket "$$bucket" 2>/dev/null \
             || aws --endpoint-url http://floci:4566 s3 mb "s3://$$bucket"
         done
