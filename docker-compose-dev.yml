@@ -105,26 +105,27 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-#  landing:
-#    container_name: sdt_dev_landing
-#    build:
-#      context: ../sdt_landing
-#      dockerfile: Dockerfile_dev
-#    ports:
-#      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_LANDING:-3004}:3004"
-#    env_file:
-#      - ../sdt_landing/.env
-#    environment:
-#      NODE_ENV: development
-#    volumes:
-#      - ../sdt_landing:/home/node/app
-#      - landing_node_modules:/home/node/app/node_modules
-#      - landing_nuxt:/home/node/app/.nuxt
-#      - landing_data:/home/node/app/.data
-#    networks:
-#      - dev
-#    restart: unless-stopped
-#    logging: *default-logging
+  landing:
+    container_name: sdt_dev_landing
+    build:
+      context: ../sdt_landing
+      dockerfile: Dockerfile_dev
+    ports:
+      - "${DEV_BIND_ADDR:-0.0.0.0}:${DEV_PORT_LANDING:-3004}:3004"
+    env_file:
+      - ../sdt_landing/.env
+    environment:
+      NODE_ENV: development
+      NUXT_PUBLIC_APP_URL: http://localhost:${DEV_PORT_FRONTEND:-4001}
+    volumes:
+      - ../sdt_landing:/home/node/app
+      - landing_node_modules:/home/node/app/node_modules
+      - landing_nuxt:/home/node/app/.nuxt
+      - landing_data:/home/node/app/.data
+    networks:
+      - dev
+    restart: unless-stopped
+    logging: *default-logging
 
   floci:
     container_name: sdt_dev_floci
