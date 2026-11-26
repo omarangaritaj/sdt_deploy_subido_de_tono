@@ -40,6 +40,8 @@ openssl rand -hex 32      # FORENSIC_MASTER_KEY y FORENSIC_SIGNING_KEY (64 hex c
 
 La puesta en marcha completa (usuarios de Atlas, bucket, interruptor `publicEventsEnabled` y primera reconciliacion) esta en `sdt_backend/docs/public-site.md`, seccion "Puesta en marcha".
 
+Las variables de la landing, `NUXT_PUBLIC_APP_URL` y `NUXT_PUBLIC_ZONA_HORARIA_EVENTOS`, estan documentadas en `sdt_landing/README.md`.
+
 ## Despliegue
 
 ```bash
@@ -54,6 +56,8 @@ Los scripts asumen que `sdt_backend`, `sdt_frontend` y `sdt_images` son carpetas
 ```bash
 docker compose -f docker-compose-dev.yml up
 ```
+
+> **Aviso tras el merge de eventos publicos (`feat/public-events`):** `sdt_images` en desarrollo no arranca hasta anadir `PUBLIC_COPIES_SECRET`, `R2_PUBLIC_WEB_BUCKET` y `PUBLIC_WEB_BASE_URL` a los `.env` locales. `PUBLIC_COPIES_SECRET` va en `sdt_images/.env` y en `sdt_backend/.env`, con el mismo valor (minimo 32 caracteres, `openssl rand -hex 32`). `R2_PUBLIC_WEB_BUCKET=dev-public-web` y `PUBLIC_WEB_BASE_URL=http://dev-public-web.s3.localhost:4566` van en `sdt_images/.env`; el compose de desarrollo ya los fija, pero hacen falta en el `.env` si `sdt_images` se arranca fuera del compose. `PUBLIC_WEB_BASE_URL` tambien va en `sdt_backend/.env` con el mismo valor.
 
 El stack de desarrollo incluye Floci (S3 local) y `sdt_images` lo usa con `STORAGE_DRIVER=s3` (las variables se fijan en el compose y pisan a `sdt_images/.env`). El job `floci_buckets` crea `dev-published`, `dev-quarantine` y `dev-forensic` de forma idempotente; los objetos persisten en el volumen `floci_data`.
 
