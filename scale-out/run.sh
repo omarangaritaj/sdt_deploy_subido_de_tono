@@ -89,6 +89,17 @@ start_infra() {
   "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   log "levantando Mongo:$SO_MONGO_PORT y Redis:$SO_REDIS_PORT (proyecto sdt-so)"
   "${COMPOSE[@]}" up -d --wait mongo redis
+  init_replica_set
+}
+
+init_replica_set() {
+  "${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval '
+    try { rs.status().ok } catch (e) {
+      rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})
+    }
+    while (!db.hello().isWritablePrimary) { sleep(500) }
+  ' >/dev/null
+  log "replica set rs0 de un nodo listo"
 }
 
 seed_platform_settings() {
@@ -117,7 +128,7 @@ write_backend_env() {
 NODE_ENV=development
 FRONTEND_URL=http://localhost:3101
 COOKIE_DOMAIN=localhost
-MONGODB_URI=mongodb://127.0.0.1:$SO_MONGO_PORT/$MONGO_DB
+MONGODB_URI=mongodb://127.0.0.1:$SO_MONGO_PORT/$MONGO_DB?directConnection=true
 REDIS_URL=redis://127.0.0.1:$SO_REDIS_PORT/0
 IMAGES_URL=http://localhost:3102
 JWT_ACCESS_SECRET=$(hex 64)
@@ -189,7 +200,7 @@ main() {
   BACKEND_DIR="$BACKEND_DIR" \
   REPLICA_1_URL="http://localhost:$SO_BACKEND_PORT_1" \
   REPLICA_2_URL="http://localhost:$SO_BACKEND_PORT_2" \
-  MONGO_URI="mongodb://127.0.0.1:$SO_MONGO_PORT/$MONGO_DB" \
+  MONGO_URI="mongodb://127.0.0.1:$SO_MONGO_PORT/$MONGO_DB?directConnection=true" \
   FRONTEND_ORIGIN="http://localhost:3101" \
     "$NODE_BIN" "$HERE/verify.mjs" 2>&1 | tee "$LOG_DIR/verify.log" || rc=${PIPESTATUS[0]}
   log "logs en $LOG_DIR"
