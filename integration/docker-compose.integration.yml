@@ -3,6 +3,7 @@ name: sdt-it
 services:
   mongo:
     image: mongo:8.2.6
+    command: ["--replSet", "rs0", "--bind_ip_all"]
     ports:
       - "127.0.0.1:27018:27017"
     volumes:

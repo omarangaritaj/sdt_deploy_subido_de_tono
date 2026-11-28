@@ -112,7 +112,7 @@ NODE_ENV=development
 PORT=$IT_BACKEND_PORT
 FRONTEND_URL=$FRONTEND_URL_BASE
 COOKIE_DOMAIN=localhost
-MONGODB_URI=mongodb://127.0.0.1:27018/sdt_it
+MONGODB_URI=mongodb://127.0.0.1:27018/sdt_it?directConnection=true
 REDIS_URL=redis://127.0.0.1:6380/0
 IMAGES_URL=$IMAGES_URL_BASE
 JWT_ACCESS_SECRET=$(hex 64)
@@ -140,7 +140,7 @@ write_images_env() {
   cat > "$IMAGES_ENV" <<EOF
 NODE_ENV=development
 PORT=$IT_IMAGES_PORT
-MONGO_URI=mongodb://127.0.0.1:27018/sdt_images_it
+MONGO_URI=mongodb://127.0.0.1:27018/sdt_images_it?directConnection=true
 REDIS_URL=redis://127.0.0.1:6380/1
 QUEUE_DRIVER=bullmq
 STORAGE_DRIVER=s3
@@ -265,8 +265,18 @@ assert_only_loopback_connections() {
   log "$name solo conecta a loopback${allowed_host:+ (o a $allowed_host:443)}"
 }
 
+init_replica_set() {
+  "${COMPOSE[@]}" exec -T mongo mongosh --quiet --eval '
+    try { rs.status().ok } catch (e) {
+      rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})
+    }
+    while (!db.hello().isWritablePrimary) { sleep(500) }
+  ' >/dev/null
+}
+
 start_infra() {
   "${COMPOSE[@]}" up -d --wait mongo redis floci
+  init_replica_set
   "${COMPOSE[@]}" run --rm floci_buckets
 }
 
