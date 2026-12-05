@@ -37,7 +37,7 @@ openssl rand -hex 32      # FORENSIC_MASTER_KEY y FORENSIC_SIGNING_KEY (64 hex c
 | `R2_PUBLIC_WEB_BUCKET` | sdt_images | Bucket R2 de lectura publica con las copias de portadas y logos. Solo escribe sdt_images |
 | `PUBLIC_COPIES_SECRET` | backend y sdt_images | Secreto compartido de `/v1/public-copies` |
 | `WATERMARKS_SECRET` | backend y sdt_images | Secreto compartido de `/v1/watermarks` (marca de agua por visitante). Distinto de los otros tres secretos compartidos |
-| `NUXT_PUBLIC_LANDING_URL` | frontend | Dominio de la landing; el app solo redirige a URLs publicas de ese origen |
+| `NUXT_PUBLIC_LANDING_URL` | frontend | Dominio de la landing; el app solo redirige a URLs publicas de ese origen. En produccion tiene que ser exactamente `https://subidodetono.com` o `https://www.subidodetono.com`: con otro valor, ninguna verificacion de "Invita desde X" encuentra el link en la bio y nadie cobra los puntos |
 
 La puesta en marcha completa (usuarios de Atlas, bucket, interruptor `publicEventsEnabled` y primera reconciliacion) esta en `sdt_backend/docs/public-site.md`, seccion "Puesta en marcha".
 
