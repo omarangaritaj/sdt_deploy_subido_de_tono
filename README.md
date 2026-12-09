@@ -22,7 +22,10 @@ openssl rand -base64 48   # TICKET_ISSUER_SECRET, CALLBACK_SECRET, PREVIEW_SECRE
 openssl rand -hex 64      # JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, JWT_2FA_SECRET
 openssl rand -hex 32      # TWO_FACTOR_ENCRYPTION_KEY, COOKIE_SECRET, CSRF_SECRET
 openssl rand -hex 32      # FORENSIC_MASTER_KEY y FORENSIC_SIGNING_KEY (64 hex cada una, distintas entre si)
+openssl rand -hex 32      # FIELD_BLIND_INDEX_KEY y la clave de FIELD_ENCRYPTION_KEYS (distintas entre si)
 ```
+
+   El backend cifra el teléfono, el correo y el nombre de los miembros con `FIELD_ENCRYPTION_KEYS` (`v1:<64 hex>`, separadas por comas) y busca el correo por un HMAC con `FIELD_BLIND_INDEX_KEY`. `FIELD_ENCRYPTION_ACTIVE_KEY` es la versión con que cifra (`v1`). Sin estas tres variables el backend no arranca. Perder una clave hace ilegibles para siempre los datos cifrados con ella: guárdalas fuera del servidor. Rotación y migraciones en `sdt_backend/docs/field-encryption.md`.
 
 3. `TICKET_ISSUER_SECRET`, `CALLBACK_SECRET`, `PUBLIC_COPIES_SECRET` y `WATERMARKS_SECRET` se comparten solo entre backend y sdt_images; el frontend nunca los recibe. `PUBLIC_COPIES_SECRET` y `WATERMARKS_SECRET` se generan igual que los otros (`openssl rand -base64 48`) y cada uno tiene que ser distinto de los otros cuatro. `WATERMARKS_SECRET` firma `/v1/watermarks/*` (cabecera `x-watermarks-secret`, minimo 32 caracteres); sin el, ni sdt_images ni el backend en produccion arrancan.
 4. `NUXT_TRUSTED_PROXY_HOPS` y `TRUST_PROXY_HOPS` valen 1 mientras Traefik sea el unico proxy delante. Si se antepone una CDN, subir ambos.
