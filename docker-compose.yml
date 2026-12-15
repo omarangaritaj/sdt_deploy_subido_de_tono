@@ -3,8 +3,8 @@ name: sdt
 x-logging: &default-logging
   driver: json-file
   options:
-    max-size: "100m"
-    max-file: "30"
+    max-size: "${LOG_MAX_SIZE:-100m}"
+    max-file: "${LOG_MAX_FILE:-30}"
 
 services:
   traefik:
@@ -47,10 +47,7 @@ services:
 
   frontend:
     container_name: sdt_frontend
-    build:
-      context: ../sdt_frontend
-      dockerfile: Dockerfile_prod
-    image: sdt/frontend:latest
+    image: ghcr.io/omarangaritaj/sdt_frontend_subido_de_tono:${FRONTEND_TAG:?FRONTEND_TAG is required}
     environment:
       NODE_ENV: production
       NUXT_BACKEND_URL: http://backend:3000/api/v1
@@ -71,6 +68,12 @@ services:
       - edge
       - internal
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3001/favicon.ico"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     labels:
       - traefik.enable=true
       - traefik.docker.network=sdt_edge
@@ -82,10 +85,7 @@ services:
     logging: *default-logging
 
   backend:
-    build:
-      context: ../sdt_backend
-      dockerfile: Dockerfile_prod
-    image: sdt/backend:latest
+    image: ghcr.io/omarangaritaj/sdt_backend_subido_de_tono:${BACKEND_TAG:?BACKEND_TAG is required}
     deploy:
       replicas: ${BACKEND_REPLICAS:-2}
     environment:
@@ -152,6 +152,12 @@ services:
       - edge
       - internal
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     labels:
       - traefik.enable=true
       - traefik.docker.network=sdt_edge
@@ -170,10 +176,8 @@ services:
 
   sdt_images:
     container_name: sdt_images
-    build:
-      context: ../sdt_images
-      dockerfile: Dockerfile
-    image: sdt/images:latest
+    image: ghcr.io/omarangaritaj/sdt_images_subido_de_tono:${IMAGES_TAG:?IMAGES_TAG is required}
+    cpus: ${IMAGES_CPU_LIMIT:-1.0}
     environment:
       NODE_ENV: production
       PORT: 3002

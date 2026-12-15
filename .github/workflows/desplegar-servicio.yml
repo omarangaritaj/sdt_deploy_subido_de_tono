@@ -1,0 +1,301 @@
+name: Desplegar servicio
+
+on:
+  repository_dispatch:
+    types: [deploy-service]
+  workflow_dispatch:
+    inputs:
+      service:
+        description: 'Servicio del compose'
+        required: true
+        type: choice
+        options: [backend, frontend, sdt_images]
+      tag:
+        description: 'Tag a desplegar (ej. sha-abc1234)'
+        required: true
+        type: string
+      environment:
+        description: 'Ambiente destino: elige el runner por su label'
+        required: false
+        default: uat
+        type: choice
+        options: [uat, produccion]
+
+concurrency:
+  group: deploy-${{ github.event.client_payload.environment || inputs.environment || 'uat' }}-${{ github.event.client_payload.service || inputs.service }}
+  cancel-in-progress: false
+
+jobs:
+  verificar-servidor:
+    name: Verificar servidor de ${{ github.event.client_payload.environment || inputs.environment || 'uat' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    outputs:
+      activo: ${{ steps.sondear.outputs.activo }}
+
+    env:
+      ENVIRONMENT: ${{ github.event.client_payload.environment || inputs.environment || 'uat' }}
+      SERVICE: ${{ github.event.client_payload.service || inputs.service }}
+      TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+      ORIGEN: ${{ github.event.client_payload.source_repo || 'manual' }}
+      UAT_HEALTH_URL: ${{ vars.UAT_HEALTH_URL }}
+      PRODUCCION_HEALTH_URL: ${{ vars.PRODUCCION_HEALTH_URL }}
+
+    steps:
+      - name: Sondear el servidor
+        id: sondear
+        run: |
+          set -uo pipefail
+
+          nombre_var="${ENVIRONMENT^^}_HEALTH_URL"
+          url="${!nombre_var:-}"
+
+          if [ -z "$url" ]; then
+            echo "activo=true" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Servidor sin verificar::Falta la variable $nombre_var; el despliegue continúa sin sondeo previo."
+            exit 0
+          fi
+
+          intentos=3
+          codigo_red=0
+          codigo_http=""
+
+          for intento in $(seq 1 "$intentos"); do
+            codigo_red=0
+            codigo_http=$(curl -sS -o /dev/null -w '%{http_code}' \
+                            --connect-timeout 8 --max-time 20 \
+                            "$url" 2>/dev/null) || codigo_red=$?
+
+            [ "$codigo_red" -eq 0 ] && break
+
+            echo "Intento $intento/$intentos: sin respuesta de red (curl $codigo_red)"
+            [ "$intento" -lt "$intentos" ] && sleep 5
+          done
+
+          if [ "$codigo_red" -ne 0 ]; then
+            case "$codigo_red" in
+              6)  motivo="no se resolvió el DNS del host" ;;
+              7)  motivo="el host rechazó la conexión" ;;
+              28) motivo="la conexión superó el tiempo de espera" ;;
+              35) motivo="falló el handshake TLS" ;;
+              *)  motivo="curl terminó con el código $codigo_red" ;;
+            esac
+
+            echo "activo=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Servidor de $ENVIRONMENT sin responder::$motivo. Se omite el despliegue de $SERVICE."
+
+            {
+              echo "### Despliegue omitido: el servidor de \`$ENVIRONMENT\` no responde"
+              echo ""
+              echo "| Campo | Valor |"
+              echo "|---|---|"
+              echo "| Servicio | \`$SERVICE\` |"
+              echo "| Tag sin desplegar | \`${TAG:-desconocido}\` |"
+              echo "| URL sondeada | \`$url\` |"
+              echo "| Diagnóstico | $motivo |"
+              echo "| Origen | ${ORIGEN} |"
+              echo ""
+              echo "La imagen ya está publicada. Cuando el servidor vuelva, relanza este workflow con el mismo tag."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "activo=true" >> "$GITHUB_OUTPUT"
+
+          if [ "${codigo_http:-0}" -ge 500 ]; then
+            echo "::warning title=Aplicación degradada en $ENVIRONMENT::El servidor responde HTTP $codigo_http. Se despliega igual."
+          fi
+
+          echo "El servidor de $ENVIRONMENT responde (HTTP $codigo_http)"
+
+  deploy:
+    name: Actualizar ${{ github.event.client_payload.service || inputs.service }} en ${{ github.event.client_payload.environment || inputs.environment || 'uat' }}
+    needs: verificar-servidor
+    if: needs.verificar-servidor.outputs.activo == 'true'
+    runs-on:
+      - self-hosted
+      - ${{ github.event.client_payload.environment || inputs.environment || 'uat' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      SERVICE: ${{ github.event.client_payload.service || inputs.service }}
+      TAG: ${{ github.event.client_payload.tag || inputs.tag }}
+      ENVIRONMENT: ${{ github.event.client_payload.environment || inputs.environment || 'uat' }}
+      ORIGEN: ${{ github.event.client_payload.source_repo || 'manual' }}
+
+    steps:
+      - name: Validar entrada y entorno del servidor
+        run: |
+          set -euo pipefail
+
+          case "$SERVICE" in
+            backend)    tag_var=BACKEND_TAG;  image=ghcr.io/omarangaritaj/sdt_backend_subido_de_tono ;;
+            frontend)   tag_var=FRONTEND_TAG; image=ghcr.io/omarangaritaj/sdt_frontend_subido_de_tono ;;
+            sdt_images) tag_var=IMAGES_TAG;   image=ghcr.io/omarangaritaj/sdt_images_subido_de_tono ;;
+            *) echo "::error::Servicio desconocido: $SERVICE"; exit 1 ;;
+          esac
+
+          case "$ENVIRONMENT" in
+            uat)        rama=uat ;;
+            produccion) rama=main ;;
+            *) echo "::error::Ambiente desconocido: $ENVIRONMENT"; exit 1 ;;
+          esac
+
+          [[ "$TAG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::TAG inválido: $TAG"; exit 1; }
+          [ -n "$DEPLOY_PATH" ]             || { echo "::error::Falta la variable DEPLOY_PATH"; exit 1; }
+          [ -d "$DEPLOY_PATH" ]             || { echo "::error::DEPLOY_PATH no existe en el servidor: $DEPLOY_PATH"; exit 1; }
+          [ -f "$DEPLOY_PATH/.env" ]        || { echo "::error::No se encontró $DEPLOY_PATH/.env"; exit 1; }
+
+          {
+            echo "TAG_VAR=$tag_var"
+            echo "IMAGE=$image"
+            echo "RAMA=$rama"
+          } >> "$GITHUB_ENV"
+
+          docker compose version
+
+      - name: Actualizar compose desde git
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+              fetch --quiet "https://github.com/${{ github.repository }}.git" "$RAMA"
+          git reset --hard --quiet FETCH_HEAD
+          echo "compose actualizado a $(git log -1 --format='%h %s' FETCH_HEAD)"
+
+      - name: Fijar tag en .env
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+
+          if grep -q "^${TAG_VAR}=" .env; then
+            anterior=$(grep "^${TAG_VAR}=" .env | head -1 | cut -d'=' -f2-)
+            sed -i "s|^${TAG_VAR}=.*|${TAG_VAR}=${TAG}|" .env
+          else
+            anterior=""
+            echo "${TAG_VAR}=${TAG}" >> .env
+          fi
+
+          echo "ROLLBACK_TAG=$anterior" >> "$GITHUB_ENV"
+          echo "$TAG_VAR: ${anterior:-(vacío)} -> $TAG"
+
+      - name: Autenticarse en GHCR
+        env:
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$GHCR_PULL_TOKEN" ]; then
+            echo "::error::Falta el secreto GHCR_PULL_TOKEN. Los paquetes de GHCR son privados y sin él el pull devuelve 'denied'."
+            exit 1
+          fi
+
+          printf '%s' "$GHCR_PULL_TOKEN" | docker login ghcr.io -u omarangaritaj --password-stdin
+
+      - name: Descargar imagen
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        run: docker compose pull "$SERVICE"
+
+      - name: Levantar servicio actualizado
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        run: docker compose up -d --no-deps --remove-orphans "$SERVICE"
+
+      - name: Asegurar el resto del stack
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        run: |
+          set -uo pipefail
+
+          if salida=$(docker compose up -d --remove-orphans 2>&1); then
+            echo "$salida"
+            exit 0
+          fi
+
+          echo "$salida"
+          echo "::warning title=El resto del stack no convergió::$SERVICE quedó desplegado, pero compose no pudo levantar algún otro servicio. Revisa los tags *_TAG del .env del servidor."
+
+      - name: Verificar que quedó sano
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+
+          esperada="$IMAGE:$TAG"
+
+          for intento in $(seq 1 40); do
+            ids=$(docker compose ps -q "$SERVICE" 2>/dev/null)
+            total=0
+            sanos=0
+
+            for cid in $ids; do
+              total=$((total + 1))
+              imagen=$(docker inspect --format '{{.Config.Image}}' "$cid")
+              salud=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid")
+
+              if [ "$imagen" != "$esperada" ]; then
+                echo "::error::El contenedor $cid corre '$imagen' pero se esperaba '$esperada'."
+                exit 1
+              fi
+
+              if [ "$salud" = "healthy" ] || [ "$salud" = "running" ]; then
+                sanos=$((sanos + 1))
+              fi
+            done
+
+            if [ "$total" -gt 0 ] && [ "$sanos" -eq "$total" ]; then
+              echo "$SERVICE sano: $sanos/$total contenedores con $esperada"
+              exit 0
+            fi
+
+            echo "Intento $intento/40: $sanos/$total contenedores sanos"
+            sleep 5
+          done
+
+          echo "::error::$SERVICE no quedó sano en 200 s."
+          docker compose logs --tail 80 "$SERVICE"
+          exit 1
+
+      - name: Revertir al tag anterior si falló
+        if: failure() && env.ROLLBACK_TAG != ''
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        run: |
+          set -uo pipefail
+
+          if ! docker image inspect "$IMAGE:$ROLLBACK_TAG" >/dev/null 2>&1 \
+             && ! docker pull -q "$IMAGE:$ROLLBACK_TAG" >/dev/null 2>&1; then
+            echo "::error title=Rollback no aplicado::$IMAGE:$ROLLBACK_TAG no existe ni en el servidor ni en el registro. El .env queda en $TAG."
+            exit 1
+          fi
+
+          echo "::warning::Revirtiendo $TAG_VAR a $ROLLBACK_TAG"
+          sed -i "s|^${TAG_VAR}=.*|${TAG_VAR}=${ROLLBACK_TAG}|" .env
+          docker compose up -d --no-deps --remove-orphans "$SERVICE"
+
+      - name: Liberar disco
+        if: always()
+        run: docker image prune -af --filter "until=72h" >/dev/null && docker system df
+
+      - name: Estado del stack
+        if: always()
+        working-directory: ${{ vars.DEPLOY_PATH }}
+        run: |
+          {
+            echo "### Despliegue de \`$SERVICE\` en \`$ENVIRONMENT\`"
+            echo ""
+            echo "| Campo | Valor |"
+            echo "|---|---|"
+            echo "| Imagen | \`${IMAGE:-?}:$TAG\` |"
+            echo "| Tag anterior | \`${ROLLBACK_TAG:-ninguno}\` |"
+            echo "| Origen | $ORIGEN |"
+            echo "| Resultado | ${{ job.status }} |"
+            echo ""
+            echo '```'
+            docker compose ps --format 'table {{.Name}}\t{{.State}}\t{{.Status}}' 2>/dev/null
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -48,12 +48,15 @@ Las variables de la landing, `NUXT_PUBLIC_APP_URL` y `NUXT_PUBLIC_ZONA_HORARIA_E
 
 ## Despliegue
 
-```bash
-./deploy.sh        # staging
-./prod_deploy.sh   # produccion (pide confirmacion)
-```
+El servidor no compila. `docker-compose.yml` usa las imagenes que publica GitHub Actions en GHCR (`ghcr.io/omarangaritaj/<repo>:<tag>`), y el tag de cada servicio se fija en `.env` con `BACKEND_TAG`, `FRONTEND_TAG` e `IMAGES_TAG`, que son obligatorios.
 
-Los scripts asumen que `sdt_backend`, `sdt_frontend` y `sdt_images` son carpetas hermanas de `sdt_deploy`.
+Un push a la rama `uat` de un repositorio de codigo publica su imagen y pide el despliegue a `sdt_deploy`, que lo ejecuta en el servidor con un runner autoalojado (`.github/workflows/desplegar-servicio.yml`). Preparacion del servidor, configuracion de GitHub, primer despliegue y rollback: `docs/uat.md`.
+
+Despliegue manual de un servicio desde el servidor:
+
+```bash
+./desplegar.sh backend sha-abc1234
+```
 
 ## Desarrollo (`docker-compose-dev.yml`)
 
