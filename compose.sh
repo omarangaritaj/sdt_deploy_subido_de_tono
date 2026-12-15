@@ -11,7 +11,7 @@ fi
 
 set -a
 # shellcheck source=/dev/null
-. ""
+. "$INFISICAL_CONF"
 set +a
 
 for var in INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET INFISICAL_PROJECT_ID INFISICAL_ENV; do
