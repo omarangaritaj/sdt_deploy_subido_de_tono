@@ -33,7 +33,7 @@ else
 fi
 
 echo ">> $TAG_VAR: ${anterior:-(vacío)} -> $TAG"
-docker compose pull "$SERVICE"
-docker compose up -d --no-deps --remove-orphans "$SERVICE"
-docker compose ps "$SERVICE"
+./compose.sh pull "$SERVICE"
+./compose.sh up -d --no-deps --remove-orphans "$SERVICE"
+./compose.sh ps "$SERVICE"
 echo ">> Para revertir: $0 $SERVICE ${anterior:-<tag-anterior>}"

@@ -164,6 +164,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
           docker compose version
+          [ -x "$DEPLOY_PATH/compose.sh" ] || { echo "::error::Falta compose.sh en $DEPLOY_PATH"; exit 1; }
 
       - name: Actualizar compose desde git
         working-directory: ${{ vars.DEPLOY_PATH }}
@@ -209,18 +210,18 @@ jobs:
 
       - name: Descargar imagen
         working-directory: ${{ vars.DEPLOY_PATH }}
-        run: docker compose pull "$SERVICE"
+        run: ./compose.sh pull "$SERVICE"
 
       - name: Levantar servicio actualizado
         working-directory: ${{ vars.DEPLOY_PATH }}
-        run: docker compose up -d --no-deps --remove-orphans "$SERVICE"
+        run: ./compose.sh up -d --no-deps --remove-orphans "$SERVICE"
 
       - name: Asegurar el resto del stack
         working-directory: ${{ vars.DEPLOY_PATH }}
         run: |
           set -uo pipefail
 
-          if salida=$(docker compose up -d --remove-orphans 2>&1); then
+          if salida=$(./compose.sh up -d --remove-orphans 2>&1); then
             echo "$salida"
             exit 0
           fi
@@ -236,7 +237,7 @@ jobs:
           esperada="$IMAGE:$TAG"
 
           for intento in $(seq 1 40); do
-            ids=$(docker compose ps -q "$SERVICE" 2>/dev/null)
+            ids=$(./compose.sh ps -q "$SERVICE" 2>/dev/null)
             total=0
             sanos=0
 
@@ -264,8 +265,8 @@ jobs:
             sleep 5
           done
 
-          echo "::error::$SERVICE no quedó sano en 200 s. Revisa los logs en el servidor: docker compose logs --tail 200 $SERVICE"
-          docker compose ps "$SERVICE"
+          echo "::error::$SERVICE no quedó sano en 200 s. Revisa los logs en el servidor: ./compose.sh logs --tail 200 $SERVICE"
+          ./compose.sh ps "$SERVICE"
           exit 1
 
       - name: Revertir al tag anterior si falló
@@ -282,7 +283,7 @@ jobs:
 
           echo "::warning::Revirtiendo $TAG_VAR a $ROLLBACK_TAG"
           sed -i "s|^${TAG_VAR}=.*|${TAG_VAR}=${ROLLBACK_TAG}|" .env
-          docker compose up -d --no-deps --remove-orphans "$SERVICE"
+          ./compose.sh up -d --no-deps --remove-orphans "$SERVICE"
 
       - name: Liberar disco
         if: always()
@@ -303,6 +304,6 @@ jobs:
             echo "| Resultado | ${{ job.status }} |"
             echo ""
             echo '```'
-            docker compose ps --format 'table {{.Name}}\t{{.State}}\t{{.Status}}' 2>/dev/null
+            ./compose.sh ps --format 'table {{.Name}}\t{{.State}}\t{{.Status}}' 2>/dev/null
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

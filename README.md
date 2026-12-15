@@ -52,6 +52,8 @@ El servidor no compila. `docker-compose.yml` usa las imagenes que publica GitHub
 
 Un push a la rama `uat` de un repositorio de codigo publica su imagen y pide el despliegue a `sdt_deploy`, que lo ejecuta en el servidor con un runner autoalojado (`.github/workflows/desplegar-servicio.yml`). Preparacion del servidor, configuracion de GitHub, primer despliegue y rollback: `docs/uat.md`.
 
+En el servidor, todo comando de compose va por `./compose.sh` (por ejemplo `./compose.sh ps`): inyecta los secretos desde Infisical cuando existe `/etc/sdt/infisical.env` y, si no, usa el `.env`.
+
 Despliegue manual de un servicio desde el servidor:
 
 ```bash

@@ -24,7 +24,7 @@ push a la rama uat de sdt_backend / sdt_frontend / sdt_images
                                    └─ job "deploy" (runner autoalojado con label uat)
                                        ├─ git reset del compose a la rama uat de sdt_deploy
                                        ├─ fija <SERVICIO>_TAG=sha-abc1234 en .env
-                                       ├─ docker compose pull + up -d --no-deps <servicio>
+                                       ├─ ./compose.sh pull + up -d --no-deps <servicio>
                                        ├─ espera a que todos sus contenedores estén healthy con esa imagen
                                        ├─ si falla, vuelve al tag anterior
                                        └─ docker image prune de imágenes sin uso de más de 72 h
@@ -134,6 +134,49 @@ Todo como root, salvo donde se indica.
 
    En GitHub debe aparecer como **Idle**.
 
+## Protección del servidor
+
+Aplicada el 2026-12-15:
+
+| Pieza | Configuración |
+| --- | --- |
+| SSH | `/etc/ssh/sshd_config.d/00-sdt-hardening.conf`: solo llave pública, root con `prohibit-password`, `MaxAuthTries 3`, sin X11 ni agent forwarding. El `50-cloud-init.conf` del proveedor sigue con `PasswordAuthentication yes`, pero lo anula el `00-`: sshd se queda con el primer valor que lee |
+| Cortafuegos | ufw: entrada denegada salvo 22 (con `limit`), 80 y 443 |
+| fail2ban | `/etc/fail2ban/jail.local`: jail `sshd` en modo `aggressive` y `recidive` (una semana para reincidentes), con bloqueo vía ufw y `bantime.increment` |
+| Actualizaciones | `unattended-upgrades` diario, sin reinicio automático: el reinicio por kernel nuevo se hace a mano |
+| Kernel | `/etc/sysctl.d/90-sdt-hardening.conf`: syncookies, rp_filter, sin redirects ni source routing, `kptr_restrict`, `dmesg_restrict` y `swappiness 10` |
+| Docker | `/etc/docker/daemon.json`: logs `20m × 5` por defecto, `live-restore` y `no-new-privileges` |
+| Swap | `/swapfile` de 1 GB |
+
+Docker escribe sus propias reglas de iptables y se salta ufw para los puertos que publica. Solo Traefik publica (80 y 443), así que no abre nada que ufw no permita ya. Nunca agregar `ports:` a otro servicio.
+
+Entrar como root exige la llave que está en `/root/.ssh/authorized_keys`. Antes de cambiar de máquina, agrega la llave nueva ahí.
+
+## Secretos con Infisical
+
+Todo comando de compose pasa por `./compose.sh`: el workflow, `desplegar.sh` y el operador. Mientras no exista `/etc/sdt/infisical.env`, `compose.sh` es `docker compose` a secas y los secretos salen del `.env`. Cuando existe, se autentica con una machine identity (Universal Auth) y ejecuta `infisical run -- docker compose …`. Las variables que inyecta Infisical tienen prioridad sobre el `.env` en la interpolación del compose.
+
+El `.env` del servidor sigue guardando lo que no es secreto: los `*_TAG` que reescribe el workflow, `DOMAIN`, los límites de recursos. Así el workflow no necesita escribir en Infisical.
+
+Para activarlo:
+
+1. En Infisical: un proyecto con el ambiente `uat`, los secretos del `.env.template` y una machine identity con Universal Auth y solo lectura sobre ese ambiente.
+2. En el servidor, como root: instalar el CLI con el repositorio apt oficial de Infisical y comprobar las opciones con `infisical run --help`.
+3. Crear `/etc/sdt/infisical.env` (`root:deploy`, `640`):
+
+   ```bash
+   INFISICAL_CLIENT_ID=
+   INFISICAL_CLIENT_SECRET=
+   INFISICAL_PROJECT_ID=
+   INFISICAL_ENV=uat
+   INFISICAL_PATH=/
+   INFISICAL_API_URL=
+   ```
+
+   `INFISICAL_API_URL` solo hace falta con una instancia propia o regional.
+4. Comprobar como `deploy` que interpola: `./compose.sh config >/dev/null`.
+5. Borrar los secretos del `.env` y dejar solo la configuración y los tags.
+
 ## 2. Configurar GitHub
 
 ### En `sdt_deploy_subido_de_tono`
@@ -146,7 +189,7 @@ Todo como root, salvo donde se indica.
 
 El job de despliegue corre dentro del GitHub Environment del ambiente (`uat` o `produccion`), que se crea solo en el primer uso. En Settings → Environments → `produccion`, activar **Required reviewers** y limitar las ramas a `main`: así ningún despliegue a producción corre sin aprobación. `repository_dispatch` solo puede pedir `uat`; producción se lanza a mano con "Run workflow".
 
-Si un servicio no queda sano, el workflow no copia sus logs al log de Actions, porque pueden traer datos personales o secretos. Se revisan en el servidor con `docker compose logs`.
+Si un servicio no queda sano, el workflow no copia sus logs al log de Actions, porque pueden traer datos personales o secretos. Se revisan en el servidor con `./compose.sh logs`.
 
 `repository_dispatch` solo dispara workflows que estén en la rama por defecto (`main`). `desplegar-servicio.yml` tiene que estar en `main` aunque el compose que se aplica salga de la rama `uat`.
 
@@ -193,8 +236,8 @@ Mientras alguno de `BACKEND_TAG`, `FRONTEND_TAG` o `IMAGES_TAG` esté vacío, el
    cd /opt/sdt/sdt_deploy
    echo '<GHCR_PULL_TOKEN>' | docker login ghcr.io -u omarangaritaj --password-stdin
    sed -i 's|^BACKEND_TAG=.*|BACKEND_TAG=uat|; s|^FRONTEND_TAG=.*|FRONTEND_TAG=uat|; s|^IMAGES_TAG=.*|IMAGES_TAG=uat|' .env
-   docker compose config >/dev/null && docker compose up -d
-   docker compose ps
+   ./compose.sh config >/dev/null && ./compose.sh up -d
+   ./compose.sh ps
    ```
 
 3. Inicializar los datos (como `deploy`, dentro de los contenedores): super_admin, importación de `places` y lista de espera. Ver `CLAUDE.md` del proyecto.
