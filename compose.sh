@@ -14,7 +14,7 @@ set -a
 . "$INFISICAL_CONF"
 set +a
 
-for var in INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET INFISICAL_PROJECT_ID INFISICAL_ENV; do
+for var in INFISICAL_UNIVERSAL_AUTH_CLIENT_ID INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET INFISICAL_PROJECT_ID INFISICAL_ENV; do
   if [ -z "${!var:-}" ]; then
     echo "compose.sh: falta $var en $INFISICAL_CONF" >&2
     exit 1
@@ -31,11 +31,9 @@ if [ -n "${INFISICAL_API_URL:-}" ]; then
   dominio=(--domain "$INFISICAL_API_URL")
 fi
 
-INFISICAL_TOKEN=$(infisical login "${dominio[@]}" --method=universal-auth \
-  --client-id="$INFISICAL_CLIENT_ID" --client-secret="$INFISICAL_CLIENT_SECRET" \
-  --silent --plain)
+INFISICAL_TOKEN=$(infisical login "${dominio[@]}" --method=universal-auth --silent --plain)
 export INFISICAL_TOKEN
-unset INFISICAL_CLIENT_SECRET
+unset INFISICAL_UNIVERSAL_AUTH_CLIENT_ID INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
 
 exec infisical run "${dominio[@]}" --projectId="$INFISICAL_PROJECT_ID" --env="$INFISICAL_ENV" \
   --path="${INFISICAL_PATH:-/}" --silent -- docker compose "$@"

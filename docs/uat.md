@@ -162,18 +162,18 @@ Para activarlo:
 
 1. En Infisical: un proyecto con el ambiente `uat`, los secretos del `.env.template` y una machine identity con Universal Auth y solo lectura sobre ese ambiente.
 2. En el servidor, como root: instalar el CLI con el repositorio apt oficial de Infisical y comprobar las opciones con `infisical run --help`.
-3. Crear `/etc/sdt/infisical.env` (`root:deploy`, `640`):
+3. Crear `/etc/sdt/infisical.env` (`deploy:deploy`, `600`):
 
    ```bash
-   INFISICAL_CLIENT_ID=
-   INFISICAL_CLIENT_SECRET=
+   INFISICAL_UNIVERSAL_AUTH_CLIENT_ID=
+   INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=
    INFISICAL_PROJECT_ID=
    INFISICAL_ENV=uat
    INFISICAL_PATH=/
    INFISICAL_API_URL=
    ```
 
-   `INFISICAL_API_URL` solo hace falta con una instancia propia o regional.
+   `INFISICAL_API_URL` solo hace falta con una instancia propia o regional. La credencial llega al CLI por variables de entorno y nunca como argumento, porque los argumentos de un proceso los puede leer cualquier usuario del servidor en `/proc`.
 4. Comprobar como `deploy` que interpola: `./compose.sh config >/dev/null`.
 5. Borrar los secretos del `.env` y dejar solo la configuración y los tags.
 
