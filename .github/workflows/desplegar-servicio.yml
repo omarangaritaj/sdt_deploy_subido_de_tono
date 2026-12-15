@@ -117,10 +117,12 @@ jobs:
       - self-hosted
       - ${{ github.event.client_payload.environment || inputs.environment || 'uat' }}
     timeout-minutes: 15
+    environment: ${{ github.event.client_payload.environment || inputs.environment || 'uat' }}
     permissions:
       contents: read
 
     env:
+      EVENTO: ${{ github.event_name }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       SERVICE: ${{ github.event.client_payload.service || inputs.service }}
       TAG: ${{ github.event.client_payload.tag || inputs.tag }}
@@ -138,6 +140,11 @@ jobs:
             sdt_images) tag_var=IMAGES_TAG;   image=ghcr.io/omarangaritaj/sdt_images_subido_de_tono ;;
             *) echo "::error::Servicio desconocido: $SERVICE"; exit 1 ;;
           esac
+
+          if [ "$EVENTO" = "repository_dispatch" ] && [ "$ENVIRONMENT" != "uat" ]; then
+            echo "::error::repository_dispatch solo despliega en uat. Producción se lanza a mano con workflow_dispatch."
+            exit 1
+          fi
 
           case "$ENVIRONMENT" in
             uat)        rama=uat ;;
@@ -257,8 +264,8 @@ jobs:
             sleep 5
           done
 
-          echo "::error::$SERVICE no quedó sano en 200 s."
-          docker compose logs --tail 80 "$SERVICE"
+          echo "::error::$SERVICE no quedó sano en 200 s. Revisa los logs en el servidor: docker compose logs --tail 200 $SERVICE"
+          docker compose ps "$SERVICE"
           exit 1
 
       - name: Revertir al tag anterior si falló

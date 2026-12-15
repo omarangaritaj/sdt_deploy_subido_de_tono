@@ -144,6 +144,10 @@ Todo como root, salvo donde se indica.
 | Variable | `UAT_HEALTH_URL` | `https://<dominio-uat>/` |
 | Secret | `GHCR_PULL_TOKEN` | PAT **classic** con solo `read:packages`. Los tokens fine-grained no sirven para GHCR |
 
+El job de despliegue corre dentro del GitHub Environment del ambiente (`uat` o `produccion`), que se crea solo en el primer uso. En Settings → Environments → `produccion`, activar **Required reviewers** y limitar las ramas a `main`: así ningún despliegue a producción corre sin aprobación. `repository_dispatch` solo puede pedir `uat`; producción se lanza a mano con "Run workflow".
+
+Si un servicio no queda sano, el workflow no copia sus logs al log de Actions, porque pueden traer datos personales o secretos. Se revisan en el servidor con `docker compose logs`.
+
 `repository_dispatch` solo dispara workflows que estén en la rama por defecto (`main`). `desplegar-servicio.yml` tiene que estar en `main` aunque el compose que se aplica salga de la rama `uat`.
 
 ### En `sdt_backend`, `sdt_frontend` y `sdt_images`
