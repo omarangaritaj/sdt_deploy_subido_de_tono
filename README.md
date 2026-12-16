@@ -28,7 +28,7 @@ openssl rand -hex 32      # FIELD_BLIND_INDEX_KEY y la clave de FIELD_ENCRYPTION
    El backend cifra el teléfono, el correo y el nombre de los miembros con `FIELD_ENCRYPTION_KEYS` (`v1:<64 hex>`, separadas por comas) y busca el correo por un HMAC con `FIELD_BLIND_INDEX_KEY`. `FIELD_ENCRYPTION_ACTIVE_KEY` es la versión con que cifra (`v1`). Sin estas tres variables el backend no arranca. Perder una clave hace ilegibles para siempre los datos cifrados con ella: guárdalas fuera del servidor. Rotación y migraciones en `sdt_backend/docs/field-encryption.md`.
 
 3. `TICKET_ISSUER_SECRET`, `CALLBACK_SECRET`, `PUBLIC_COPIES_SECRET` y `WATERMARKS_SECRET` se comparten solo entre backend y sdt_images; el frontend nunca los recibe. `PUBLIC_COPIES_SECRET` y `WATERMARKS_SECRET` se generan igual que los otros (`openssl rand -base64 48`) y cada uno tiene que ser distinto de los otros cuatro. `WATERMARKS_SECRET` firma `/v1/watermarks/*` (cabecera `x-watermarks-secret`, minimo 32 caracteres); sin el, ni sdt_images ni el backend en produccion arrancan.
-4. `NUXT_TRUSTED_PROXY_HOPS` y `TRUST_PROXY_HOPS` valen 1 mientras Traefik sea el unico proxy delante. Si se antepone una CDN, subir ambos.
+4. `NUXT_TRUSTED_PROXY_HOPS` y `TRUST_PROXY_HOPS` valen 1 mientras Traefik sea el unico proxy delante. Detras de Cloudflare (proxy activado) valen 2, y `TRAEFIK_TRUSTED_IPS` lleva los rangos de Cloudflare separados por coma; ver [Detras de Cloudflare](#detras-de-cloudflare).
 5. `.env` esta ignorado por git. No commitear valores reales.
 6. Sitio publico de eventos (la landing no esta en este compose y se despliega aparte, ver `sdt_landing/README.md`):
 
@@ -45,6 +45,22 @@ openssl rand -hex 32      # FIELD_BLIND_INDEX_KEY y la clave de FIELD_ENCRYPTION
 La puesta en marcha completa (usuarios de Atlas, bucket, interruptor `publicEventsEnabled` y primera reconciliacion) esta en `sdt_backend/docs/public-site.md`, seccion "Puesta en marcha".
 
 Las variables de la landing, `NUXT_PUBLIC_APP_URL` y `NUXT_PUBLIC_ZONA_HORARIA_EVENTOS`, estan documentadas en `sdt_landing/README.md`.
+
+## Detras de Cloudflare
+
+Con el proxy de Cloudflare activado (nube naranja), las peticiones llegan a Traefik desde IP de Cloudflare. Sin configurar nada, Traefik descarta el `X-Forwarded-For` que trae Cloudflare y la app ve a todos los visitantes con un punado de IP de Cloudflare: el limite por IP (`ipCeiling`) se vuelve un cupo compartido y las IP de auditoria y consentimiento quedan mal.
+
+1. `TRAEFIK_TRUSTED_IPS`: rangos de Cloudflare separados por coma. Traefik conserva el `X-Forwarded-For` solo si la conexion viene de esos rangos; el de cualquier otro origen lo reemplaza. Vacia, vale `127.0.0.1/32` (no confia en nadie de afuera). Para generarla:
+
+```bash
+echo "TRAEFIK_TRUSTED_IPS=$(curl -fsS https://www.cloudflare.com/ips-v4 https://www.cloudflare.com/ips-v6 | paste -sd, -)"
+```
+
+2. `TRUST_PROXY_HOPS=2` y `NUXT_TRUSTED_PROXY_HOPS=2`. La cadena que llega es `cliente, ip-de-cloudflare` y la IP del cliente queda dos posiciones antes del final. Un `X-Forwarded-For` falsificado por el visitante queda a la izquierda y se ignora. El backend da el mismo resultado cuando la peticion viene del BFF, porque el BFF reenvia solo la IP del cliente.
+3. SSL/TLS de Cloudflare en modo **Full** (o Full strict cuando ya exista el certificado). Let's Encrypt valida por HTTP-01; en modo Flexible Cloudflare habla HTTP con el origen, Traefik redirige a HTTPS y queda un bucle.
+4. Cloudflare publica cambios a sus rangos rara vez; regenerar la variable si cambian.
+
+Limite conocido: quien llegue directo a la IP del servidor, saltandose Cloudflare, no pasa por esa confianza. El BFF lo ve con la IP de Traefik y comparte cupo con otros que hagan lo mismo; los visitantes legitimos no se ven afectados. Cerrar 80/443 a todo lo que no sea Cloudflare requiere reglas en la cadena `DOCKER-USER` de iptables, porque Docker se salta ufw en los puertos publicados.
 
 ## Despliegue
 

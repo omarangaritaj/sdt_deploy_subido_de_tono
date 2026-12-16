@@ -215,6 +215,8 @@ Crear la rama `uat` en los cuatro repositorios. Cada push a `uat` de un reposito
 - Spaces: bucket forense propio.
 - Todos los secretos generados de nuevo, como indica el `README.md`. Nunca reutilizar los de producción: las claves de `FIELD_ENCRYPTION_KEYS` y `FIELD_BLIND_INDEX_KEY` de UAT no deben poder leer datos de producción.
 - DNS: el registro A del dominio de UAT apunta a la IP del servidor **antes** del primer `up`. Traefik pide el certificado con el desafío HTTP y Let's Encrypt limita los reintentos fallidos.
+- Dominio: `uat.subidodetono.com`, en `DOMAIN` y en `COOKIE_DOMAIN`. `COOKIE_DOMAIN` va sin punto inicial para que las cookies de UAT nunca viajen a `subidodetono.com` ni a sus otros subdominios.
+- Cloudflare: el dominio pasa por el proxy de Cloudflare, así que el `.env` lleva `TRAEFIK_TRUSTED_IPS` con sus rangos, `TRUST_PROXY_HOPS=2` y `NUXT_TRUSTED_PROXY_HOPS=2`, y Cloudflare usa SSL en modo Full. Detalle en la sección "Detras de Cloudflare" del `README.md`. Con el proxy activo, `UAT_HEALTH_URL` solo detecta fallas de DNS: Cloudflare responde (521) aunque el servidor esté apagado.
 
 ## 4. Requisitos de `NODE_ENV=production`
 
