@@ -53,7 +53,7 @@ Con el proxy de Cloudflare activado (nube naranja), las peticiones llegan a Trae
 1. `TRAEFIK_TRUSTED_IPS`: rangos de Cloudflare separados por coma. Traefik conserva el `X-Forwarded-For` solo si la conexion viene de esos rangos; el de cualquier otro origen lo reemplaza. Vacia, vale `127.0.0.1/32` (no confia en nadie de afuera). Para generarla:
 
 ```bash
-echo "TRAEFIK_TRUSTED_IPS=$(curl -fsS https://www.cloudflare.com/ips-v4 https://www.cloudflare.com/ips-v6 | paste -sd, -)"
+echo "TRAEFIK_TRUSTED_IPS=$({ curl -fsS https://www.cloudflare.com/ips-v4; echo; curl -fsS https://www.cloudflare.com/ips-v6; } | grep . | paste -sd, -)"
 ```
 
 2. `TRUST_PROXY_HOPS=2` y `NUXT_TRUSTED_PROXY_HOPS=2`. La cadena que llega es `cliente, ip-de-cloudflare` y la IP del cliente queda dos posiciones antes del final. Un `X-Forwarded-For` falsificado por el visitante queda a la izquierda y se ignora. El backend da el mismo resultado cuando la peticion viene del BFF, porque el BFF reenvia solo la IP del cliente.
