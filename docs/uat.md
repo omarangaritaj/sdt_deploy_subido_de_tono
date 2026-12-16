@@ -104,6 +104,15 @@ Todo como root, salvo donde se indica.
    cd /opt/sdt/sdt_deploy && cp .env.template .env && chmod 600 .env
    ```
 
+   Moderación de imágenes en UAT: Rekognition real y sin las protecciones que UAT no tiene configuradas (PhotoDNA y el motor especializado). Producción usa siempre `MODERATION_STRICT=true`:
+
+   ```bash
+   REKOGNITION_ENABLED=true
+   AWS_ACCESS_KEY_ID=<clave IAM con rekognition:DetectModerationLabels y rekognition:DetectFaces>
+   AWS_SECRET_ACCESS_KEY=<secreto>
+   MODERATION_STRICT=false
+   ```
+
    Valores de recursos para este servidor:
 
    ```bash
@@ -225,7 +234,7 @@ Con `NODE_ENV=production` los servicios se niegan a arrancar si:
 - **Backend:** alguno de los documentos legales (`terms`, `privacy`, `content-policy`, `cookies`) sigue en borrador.
 - **sdt_images:** la moderación está deshabilitada, o `NCMEC_BASE_URL` no es `https://report.cybertip.org/ispws`.
 
-UAT usa por tanto el endpoint real de NCMEC. Las pruebas de subida en UAT tienen que hacerse con material que nunca pueda dar un positivo.
+`MODERATION_STRICT=false` no levanta esos candados: solo hace que el hash matcher y el motor especializado sin configurar no manden toda subida a revisión (ver `sdt_images/README.md`). UAT usa por tanto el endpoint real de NCMEC. Las pruebas de subida en UAT tienen que hacerse con material que nunca pueda dar un positivo.
 
 ## 5. Primer despliegue
 
