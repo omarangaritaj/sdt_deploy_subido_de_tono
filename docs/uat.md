@@ -108,10 +108,12 @@ Todo como root, salvo donde se indica.
 
    ```bash
    REKOGNITION_ENABLED=true
-   AWS_ACCESS_KEY_ID=<clave IAM con rekognition:DetectModerationLabels y rekognition:DetectFaces>
+   AWS_ACCESS_KEY_ID=<clave IAM con rekognition:DetectModerationLabels, rekognition:DetectFaces y rekognition:DetectLabels>
    AWS_SECRET_ACCESS_KEY=<secreto>
    MODERATION_STRICT=false
    ```
+
+   `rekognition:DetectLabels` da la señal de persona de la galería: sin ese permiso toda foto queda con `person: null` y, con `galleryPersonRule.enabled`, se rechaza cualquier alta a la galería, incluida la foto del registro.
 
    Valores de recursos para este servidor:
 
