@@ -15,7 +15,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:8.10.1-alpine3.23
+    image: redis:8.10.5-alpine3.23
     command: ["redis-server", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
     ports:
       - "127.0.0.1:${SO_REDIS_PORT:-6390}:6379"

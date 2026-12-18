@@ -4,7 +4,7 @@ Arnes reutilizable que levanta `sdt_backend` y `sdt_images` REALES, juntos, cont
 
 ## Requisitos
 
-- Docker con Compose v2 y las imagenes `mongo:8.2.6`, `redis:8.10.1-alpine3.23`, `floci/floci:2.0.1` y `amazon/aws-cli:2.36.44` ya descargadas.
+- Docker con Compose v2 y las imagenes `mongo:8.2.6`, `redis:8.10.5-alpine3.23`, `floci/floci:2.0.1` y `amazon/aws-cli:2.36.44` ya descargadas.
 - Node 26 (el runner resuelve el binario con `asdf which node` desde `sdt_backend/`, porque un shim de asdf ejecutado fuera del repo puede elegir otra version), `pnpm`, `openssl`, `curl`, `ss`, `awk` y las herramientas `rg`, `fd`, `sd`.
 - Puertos libres en el host: 3100 (BE), 3101 (Nitro, solo en `--serve`), 3102 (sdt_images), 4666 (Floci), 6380 (Redis), 27018 (Mongo). La infraestructura solo se publica en `127.0.0.1`. Son distintos de los del stack de desarrollo `sdt_dev_*` (3000, 3002, 4001, 4566, 6379, 6381) para poder tener ambos levantados. Se pueden cambiar con `IT_BACKEND_PORT`, `IT_FRONTEND_PORT`, `IT_IMAGES_PORT` e `IT_FLOCI_PORT`.
 - Dependencias instaladas en `sdt_backend/` y `sdt_images/` (`pnpm install`), y en `sdt_frontend/` para `--serve`. El runner compila `sdt_backend` con `pnpm build` (el `dist` esta en `.gitignore`) salvo que uses `--skip-build`.

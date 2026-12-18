@@ -195,7 +195,7 @@ services:
 
   redis-queues:
     container_name: sdt_dev_redis_queues
-    image: redis:8.10.1-alpine3.23
+    image: redis:8.10.5-alpine3.23
     ports:
       - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_QUEUES:-6379}:6379"
     volumes:
@@ -213,7 +213,7 @@ services:
 
   redis-sessions:
     container_name: sdt_dev_redis_sessions
-    image: redis:8.10.1-alpine3.23
+    image: redis:8.10.5-alpine3.23
     ports:
       - "${DEV_INTERNAL_BIND_ADDR:-127.0.0.1}:${DEV_PORT_REDIS_SESSIONS:-6381}:6379"
     volumes:
