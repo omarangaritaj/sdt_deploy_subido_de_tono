@@ -31,9 +31,11 @@ if [ -n "${INFISICAL_API_URL:-}" ]; then
   dominio=(--domain "$INFISICAL_API_URL")
 fi
 
+export INFISICAL_DISABLE_TELEMETRY=1 INFISICAL_DISABLE_UPDATE_CHECK=true
+
 INFISICAL_TOKEN=$(infisical login "${dominio[@]}" --method=universal-auth --silent --plain)
 export INFISICAL_TOKEN
 unset INFISICAL_UNIVERSAL_AUTH_CLIENT_ID INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
 
-exec infisical run "${dominio[@]}" --projectId="$INFISICAL_PROJECT_ID" --env="$INFISICAL_ENV" \
+exec infisical secrets-manager run "${dominio[@]}" --projectId="$INFISICAL_PROJECT_ID" --env="$INFISICAL_ENV" \
   --path="${INFISICAL_PATH:-/}" --silent -- docker compose "$@"

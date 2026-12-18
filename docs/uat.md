@@ -165,15 +165,35 @@ Entrar como root exige la llave que está en `/root/.ssh/authorized_keys`. Antes
 
 ## Secretos con Infisical
 
-Todo comando de compose pasa por `./compose.sh`: el workflow, `desplegar.sh` y el operador. Mientras no exista `/etc/sdt/infisical.env`, `compose.sh` es `docker compose` a secas y los secretos salen del `.env`. Cuando existe, se autentica con una machine identity (Universal Auth) y ejecuta `infisical run -- docker compose …`. Las variables que inyecta Infisical tienen prioridad sobre el `.env` en la interpolación del compose.
+Todo comando de compose pasa por `./compose.sh`: el workflow, `desplegar.sh` y el operador. Mientras no exista `/etc/sdt/infisical.env`, `compose.sh` es `docker compose` a secas y los secretos salen del `.env`. Cuando existe, se autentica con una machine identity (Universal Auth) y ejecuta `infisical secrets-manager run -- docker compose …`. Las variables que inyecta Infisical tienen prioridad sobre el `.env` en la interpolación del compose. Llegan a los contenedores porque `docker-compose.yml` las pasa con `environment:` y `${VAR}`, sin `env_file`. No agregar `env_file: .env` a un servicio, porque saltaría Infisical.
+
+`compose.sh` usa `secrets-manager run` y no `infisical run`: desde la 0.46 `run` es un alias oculto que la ayuda ya no lista, y puede desaparecer. También apaga la telemetría y el aviso de versiones del CLI (`INFISICAL_DISABLE_TELEMETRY`, `INFISICAL_DISABLE_UPDATE_CHECK`).
+
+Al copiar un valor del `.env` a Infisical, revisa los `$`. En el `.env`, compose interpreta `$VAR` y `$$`, mientras que un valor inyectado por Infisical llega tal cual. Infisical sí resuelve las referencias `${...}` entre secretos. Un `$$` del `.env` se escribe `$` en Infisical, y un valor que contenga `${` se escapa o se evita. Al 18/12/2026 ningún valor del `.env` de UAT contiene `$`.
 
 El `.env` del servidor sigue guardando lo que no es secreto: los `*_TAG` que reescribe el workflow, `DOMAIN`, los límites de recursos. Así el workflow no necesita escribir en Infisical.
 
+Infisical entrega los secretos, pero no los oculta de quien administra Docker. Cada servicio los recibe como variables de entorno: `docker inspect` los muestra y Docker los guarda en `/var/lib/docker/containers/<id>/config.v2.json` (`root`, `600`). Pertenecer al grupo `docker` equivale a ser root, y hoy solo `deploy` pertenece a él. Además, `deploy` puede leer Infisical con `/etc/sdt/infisical.env`. Cualquier componente que monte `/var/run/docker.sock` (Traefik, un recolector de logs o de métricas) puede leer todos los secretos con un inspect, y montar `:ro` no lo impide. Tampoco hay que montar `/var/lib/docker/containers` completo en un recolector de logs, porque junto a los `*-json.log` están los `config.v2.json`. El 18/12/2026 se comprobó que ningún secreto aparece en los archivos de los contenedores, ni en las imágenes, ni en los `docker logs`.
+
 Para activarlo:
 
-1. En Infisical: un proyecto con el ambiente `uat`, los secretos del `.env.template` y una machine identity con Universal Auth y solo lectura sobre ese ambiente.
-2. En el servidor, como root: instalar el CLI con el repositorio apt oficial de Infisical y comprobar las opciones con `infisical run --help`.
-3. Crear `/etc/sdt/infisical.env` (`deploy:deploy`, `600`):
+1. En Infisical (organización ExpoRed, Infisical Cloud US), **un proyecto por servidor**. UAT usa `sdt-uat` (id `e1d0563d-c24c-4d82-96d9-ca8762b130a4`), que tiene un único ambiente activo, `uat`, con los 28 secretos (cargados el 18/12/2026). El servidor se autentica con la machine identity `sdt-uat-server`: rol de organización `No Access`, rol `Viewer` solo en `sdt-uat`, Universal Auth con tokens de 1 hora y bloqueo tras 3 fallos. Producción tendrá su propio proyecto (`sdt-prod`) y su propia identity, nunca la de UAT.
+
+   ¿Por qué no un solo proyecto con los ambientes `uat` y `prod`? En el plan gratuito no hay roles personalizados, así que una identity del proyecto solo puede ser `Viewer`, y `Viewer` lee todos los ambientes: quien comprometa UAT obtendría también los secretos de producción. Los proyectos son ilimitados en el plan gratuito, así que separarlos no cuesta nada. El límite que sí aprieta son las 5 identities, que incluyen personas y máquinas. La restricción por IP de Universal Auth también es de pago, así que el client secret funciona desde cualquier IP: guárdalo como lo que es.
+
+   Para cargar secretos con el CLI hace falta una sesión con permiso de escritura, porque la identity del servidor solo lee. Usa `infisical login --save-as <perfil>` y `secrets-manager secrets create --file <yaml>`, y cierra con `infisical logout --profile <perfil>`. Copia los valores sin las comillas del `.env`. Con una sesión de usuario, el CLI deja una copia offline de lo que descarga en `~/.infisical/secrets-backup/`, y el logout la borra. Con la machine identity (token por `INFISICAL_TOKEN`, que es lo que hace `compose.sh`) no escribe nada en disco: el 18/12/2026 se comprobó como `deploy` que no aparece ningún archivo nuevo en el home, `/tmp` ni `/dev/shm`.
+
+   Lo comprobado ese día con `sdt-uat-server`: el login por Universal Auth funciona, `secrets-manager run` inyecta los 28 secretos (28/28 por hash contra el `.env`), crear un secreto falla con «not allowed to create on secrets» y leer otro ambiente falla.
+2. En el servidor, como root, instalar el CLI. En UAT ya está instalado (0.46.2, el 18/12/2026). El repositorio se agregó a mano, con los mismos pasos que hace `https://artifacts-cli.infisical.com/setup.deb.sh`, pero sin la detección del sistema que ese script puede resolver instalando `pip`:
+
+   ```bash
+   curl -1sLf https://artifacts-cli.infisical.com/infisical.gpg | gpg --dearmor > /usr/share/keyrings/infisical-archive-keyring.gpg
+   echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/infisical-archive-keyring.gpg] https://artifacts-cli.infisical.com/deb stable main" > /etc/apt/sources.list.d/infisical.list
+   apt-get update && apt-get install -y infisical
+   ```
+
+   La huella de la llave es `698C E22D CBD9 C675 62F3 C474 9CC3 97ED C268 078E` («Infisical code artifacts»); compruébala con `gpg --show-keys` antes de confiar en una llave nueva. El repositorio es genérico (`stable`) y no depende de la versión de Ubuntu. El repositorio antiguo de Cloudsmith dejó de servir el 16/09/2026: si aparece en `/etc/apt/sources.list.d/`, bórralo. unattended-upgrades solo actualiza los orígenes de Ubuntu, así que el CLI no se actualiza solo. Para actualizarlo, ejecuta `apt-get install --only-upgrade infisical` y después comprueba `infisical secrets-manager run --help`.
+3. Crear `/etc/sdt/infisical.env` (`deploy:deploy`, `600`). Prepáralo primero como `/etc/sdt/infisical.env.pendiente` y renómbralo solo cuando esté completo: con una variable vacía, `compose.sh` falla y detiene los despliegues. El client secret se crea en la página de la identity (tabla Authentication, `⋯` de Universal Auth, View auth method, sección Client secrets) y lo pega el operador por SSH. Infisical lo muestra una sola vez:
 
    ```bash
    INFISICAL_UNIVERSAL_AUTH_CLIENT_ID=
@@ -185,8 +205,12 @@ Para activarlo:
    ```
 
    `INFISICAL_API_URL` solo hace falta con una instancia propia o regional. La credencial llega al CLI por variables de entorno y nunca como argumento, porque los argumentos de un proceso los puede leer cualquier usuario del servidor en `/proc`.
-4. Comprobar como `deploy` que interpola: `./compose.sh config >/dev/null`.
-5. Borrar los secretos del `.env` y dejar solo la configuración y los tags.
+4. Comprobar como `deploy` que interpola (`./compose.sh config >/dev/null`) y que no recrearía nada (`./compose.sh --dry-run up -d`: todos los contenedores deben quedar en `Running`, ninguno en `Recreate`).
+
+   En UAT se activó el 18/12/2026 con esas dos pruebas en verde. Desde entonces cada comando de compose escribe en stderr `INF Injecting 28 Infisical secrets into your application process`. stdout queda limpio, y el workflow depende de eso porque arma la lista de contenedores con `./compose.sh ps -q`. Desde el paso 5 el `.env` ya no tiene secretos, así que volver al `.env` exige dos pasos. Primero, exportar los secretos desde Infisical y añadirlos al `.env` (`infisical secrets-manager secrets export --env uat --projectId <id> --format dotenv`, con una sesión que pueda leer `sdt-uat`). Después, renombrar el archivo: `mv /etc/sdt/infisical.env /etc/sdt/infisical.env.pendiente`. Si solo se renombra, `compose.sh` pasa a usar `docker compose` a secas y la interpolación falla con `required variable … is missing`, sin recrear ningún contenedor. Cada despliegue hace un login y el paso de verificación llama a `compose.sh` hasta 40 veces, así que si Infisical empieza a limitar peticiones (429), mira primero ahí.
+5. Borrar los secretos del `.env` y dejar solo la configuración y los tags. Borrar también las copias `.env.bak-*`, que guardan los mismos secretos. Antes de borrar una copia, compárala por hash con Infisical: si tiene un valor distinto (por ejemplo, una llave de cifrado anterior), guárdalo antes en Infisical. Usa `shred -u`, no `rm`.
+
+   En UAT se hizo el 18/12/2026, después del primer despliegue real por Infisical. Se quitaron las 28 claves del `.env` reemplazándolo de forma atómica y se destruyeron con `shred` el `.env` anterior y `.env.bak-20261216142939`, que tenía los mismos valores. Ojo con VS Code Remote: su historial local guarda una copia del `.env` cada vez que se guarda, en `/root/.vscode-server/data/User/History/`. Ese día había 15 copias con los secretos y se destruyeron con `shred`. Después, una búsqueda de los valores de Infisical en `/opt`, `/root`, `/home`, `/etc`, `/tmp`, `/var` y `/dev/shm` no encontró ninguna copia fuera de los `config.v2.json` de Docker. Para que no vuelva a pasar, excluye los `.env*` del historial local de VS Code con `workbench.localHistory.exclude`.
 
 ## 2. Configurar GitHub
 
