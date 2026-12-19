@@ -1,0 +1,36 @@
+name: sdt_carga
+
+services:
+  mongo-carga:
+    image: mongo:8.0
+    container_name: sdt_mongo_carga
+    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.75"]
+    mem_limit: 1280m
+    restart: unless-stopped
+    volumes:
+      - datos:/data/db
+    networks:
+      - internal
+    ports:
+      - "127.0.0.1:27027:27017"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--eval",
+          "try { quit(rs.status().ok ? 0 : 1) } catch (e) { quit(rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo-carga:27017' }] }).ok ? 0 : 1) }",
+        ]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  datos:
+
+networks:
+  internal:
+    name: sdt_internal
+    external: true

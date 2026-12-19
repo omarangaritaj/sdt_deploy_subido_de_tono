@@ -1,0 +1,11 @@
+services:
+  backend:
+    environment:
+      MONGODB_URI: mongodb://mongo-carga:27017/sdt_carga?replicaSet=rs0
+      LANDING_PUBLIC_MONGODB_URI: mongodb://mongo-carga:27017/landing_carga?replicaSet=rs0
+      RESEND_API_KEY: ""
+      WHATSAPP_ACCESS_TOKEN: ""
+
+  sdt_images:
+    environment:
+      MONGO_URI: mongodb://mongo-carga:27017/images_carga?replicaSet=rs0
